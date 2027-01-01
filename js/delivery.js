@@ -50,9 +50,14 @@ export const LABELS = {
 };
 export const perPage = (kind) => LABELS[kind][2] * LABELS[kind][3];
 
+/** k 번째(0부터) 칸의 자리와 크기 */
+export function place(kind, k) {
+  const [w, h, cols, , left, top, step] = LABELS[kind];
+  return { width: `${w}mm`, height: `${h}mm`, left: `${left + (k % cols) * step}mm`, top: `${top + Math.floor(k / cols) * h}mm` };
+}
 /** 라벨 쪽들을 만듭니다. start 는 첫 장에서 몇 번째 칸부터 찍을지(쓰던 라벨 용지를 이어 쓸 때). */
 export function labelPages(list, kind, start = 1) {
-  const [w, h, cols, rows, left, top, step] = LABELS[kind];
+  const [w, , cols, rows] = LABELS[kind];
   const size = cols * rows;
   const div = (cls, text) => { const e = document.createElement('div'); e.className = cls; if (text) e.textContent = text; return e; };
   const pages = [];
@@ -61,7 +66,7 @@ export function labelPages(list, kind, start = 1) {
     while (pages.length <= Math.floor(at / size)) pages.push(div('labels'));
     const k = at % size;
     const box = div(`label${w < 80 ? ' small' : ''}`);
-    Object.assign(box.style, { width: `${w}mm`, height: `${h}mm`, left: `${left + (k % cols) * step}mm`, top: `${top + Math.floor(k / cols) * h}mm` });
+    Object.assign(box.style, place(kind, k));
     box.append(div('addr', p.addr), div('to', /(귀하|귀중|앞)$/.test(p.to) ? p.to : `${p.to} 귀하`), div('tel', p.tel), div('zip', p.zip));
     pages[Math.floor(at / size)].append(box);
   });

@@ -188,12 +188,18 @@ test('우편과 이메일을 함께 고르면 같은 번호로 두 가지가 나
   assert.equal(g.ledger[1][11], '일부 발송'); // 우편이 남음
   await page.click('[data-tab=ledger]'); await page.click('#ledgerLabels'); await page.waitForSelector('#labelDialog[open]');
   assert.equal(await page.locator('#labelList .check').count(), 1); // 같은 곳이면 라벨 하나
-  if (OUT) await page.screenshot({ path: `${OUT}/label-dialog.png` });
+  if (OUT) await page.screenshot({ path: `${OUT}/label-first.png` });
+  assert.match(await page.textContent('#labelView .label'), /가나시 시험로 1시험교회 홍길동 귀하02-000-000000000/); assert.equal(await page.locator('#labelView .cell').count(), 13);
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#labelExcel')]); assert.match(dl.suggestedFilename(), /^우편주소_.*xlsx$/);
   await page.evaluate(() => { window.print = () => { window.__printed = true; }; });
   await page.fill('#labelStart', '99'); await page.click('#labelPrint'); assert.match(await page.textContent('#labelError'), /14까지/);
-  await page.fill('#labelStart', '4'); await page.click('#labelPrint'); await page.waitForFunction(() => window.__printed);
-  assert.match(await page.textContent('#print .label'), /가나시 시험로 1시험교회 홍길동 귀하02-000-000000000/);
+  await page.fill('#labelStart', '4'); assert.equal(await page.textContent('#labelError'), ''); assert.equal(await page.textContent('#labelView .cell >> nth=3'), '5'); // 4번 칸에 라벨
+  const edit = (t, v) => page.fill(`.labelEdit label:has-text("${t}") input`, v);
+  await edit('주소', '가나시 시험구 아주긴시험로 '.repeat(20)); assert.match(await page.textContent('#labelError'), /넘칩니다/); await edit('주소', '가나시 고친로 2'); await edit('받는 사람', '시험교회 사무실 귀중'); assert.equal(await page.textContent('#labelError'), '');
+  assert.match(await page.textContent('#labelView .label'), /가나시 고친로 2시험교회 사무실 귀중02/); assert.ok(await page.evaluate(() => { const d = document.getElementById('labelDialog'); const v = document.getElementById('labelView'); return d.scrollWidth <= d.clientWidth && v.scrollWidth <= v.clientWidth; }));
+  if (OUT) await page.screenshot({ path: `${OUT}/label-dialog.png` });
+  await page.click('#labelPrint'); await page.waitForFunction(() => window.__printed);
+  assert.match(await page.textContent('#print .label'), /가나시 고친로 2시험교회 사무실 귀중02-000-000000000/);
   const pdf = await page.pdf({ preferCSSPageSize: true }); assert.equal(pdf.toString('latin1').match(/\/Type \/Page\b/g).length, 1);
   if (OUT) await writeFile(`${OUT}/label.pdf`, pdf);
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
