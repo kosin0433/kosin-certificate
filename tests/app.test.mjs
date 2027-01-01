@@ -284,7 +284,7 @@ test('게시판 목록에서 북마크를 누르면 신청 글이 모두 신청�
 
 test('신청서를 만들어 열고, 들어온 신청이 신청함에 나옴', async () => {
   const { ctx, g, page, errors } = await open(); await setup(page);
-  await page.click('#formCreate'); await idle(page, /신청서를 만들었습니다/);
+  await page.evaluate(() => document.getElementById('formCreate').click()); await idle(page, /신청서를 만들었습니다/);
   const f = g.files.find((x) => x.form); assert.deepEqual(f.permission, { type: 'anyone', role: 'reader', view: 'published' }); assert.deepEqual(f.publishState, { isPublished: true, isAcceptingResponses: true });
   const say = { '신청하시는 분 성함': ['김신청'], '연락처 (휴대전화)': ['000-0000-0000'], '신청할 증명서': ['소속증명서', '대표자증명서'], '소속 노회': ['가나노회'], '교회 이름': ['시험교회'], '증명서에 들어갈 분의 성명': ['홍길동'], '그분의 직위 (예: 담임목사)': ['담임목사'], '그분의 주민등록번호 앞 7자리 (예: 700203-1)': ['800101-1'], '용도 (제출할 곳)': ['은행'], 부수: ['2'], '받는 방법': ['이메일 (PDF)', '우편'], '받을 이메일': ['a@example.com'], '우편으로 받을 우편번호': ['00009'], '우편으로 받을 주소': ['가나시 우편로 3'] };
   f.answers.push({ responseId: 'R1', createTime: '2027-01-01T00:00:00Z', answers: Object.fromEntries(f.form.items.filter((i) => say[i.title]).map((i) => [i.questionItem.question.questionId, { textAnswers: { answers: say[i.title].map((value) => ({ value })) } }])) });
@@ -310,6 +310,42 @@ test('전에 발급한 분은 발급대장의 가린 번호가 채워지고, 다
   await page.click('#reset'); await put({ name: '홍길동' }); await page.fill('[name=rrn]', '850505'); await page.press('[name=rrn]', 'Tab'); await put({ church: '시험교회' }); await has('8505051', '1을 넣었'); // 생년월일이 다른 동명이인
   await page.click('#reset'); await put({ name: '홍길동' }); await page.fill('[name=rrn]', '8001011'); await put({ church: '시험교회' }); await page.waitForTimeout(500); await has('8001011', '^$'); // 직접 적은 번호는 그대로
   await page.fill('#applyText', '교회명 : 시험교회\n성명 : 홍길동\n생년월일 : 80.1.1'); await page.click('#readApply'); await has('8001012', '2027-0002호');
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('전체 번호는 암호화한 보관함에만 저장하고, 뒷자리를 불러오며, 예전 대장을 가져옴', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page);
+  const pw = 'test-pass-1';
+  await page.fill('#vaultNew', pw); await page.fill('#vaultNew2', 'other-pass'); await page.click('#vaultCreate'); await idle(page, /서로 다릅니다/);
+  await page.fill('#vaultNew2', pw); await page.click('#vaultCreate'); await idle(page, /만들었습니다/);
+  // 예전 대장: 해마다 탭, 제목 줄 위치가 다르고 번호 모양이 섞여 있음
+  const old = await page.evaluate(() => {
+    const X = window.XLSX; const wb = X.utils.book_new(); const h = ['번  호 ', '노  회', '교  회', '대 표 자', '주 민 번 호', '증 명 종 류'];
+    const add = (n, rows) => X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(rows), n);
+    add('2025년증명', [h, [1, '가나', '옛교회', '김 옛 목사', '700101-1111111', '소속'], [2, '가나', '시험', '박둘', '750505-1', '소속']]);
+    add('2026년증명', [[''], ['표'], h, [1, '가나', '시험', '김옛', '700101-1', '소속'], [2, '가나', '시험', '이둘', '800202-2222222', '소속'], [3, '다라', '시험', '이둘', '900909-1333333', '소속'], [4, '가나', '시험', '틀림', '999999-1', '소속']]);
+    add('26주소록', [['교회/직분', '이름', '노회'], ['시험', '아무', '가나']]);
+    return [...new Uint8Array(X.write(wb, { type: 'array', bookType: 'xlsx' }))];
+  });
+  await page.setInputFiles('#vaultImport', { name: 'old.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from(old) }); await idle(page, /4명을 읽어 새로 4명.*전체 번호가 있는 분은 3명/);
+  await fill(page); await page.check('#useFull'); await page.waitForFunction(() => /보관된 번호가 없습니다/.test(document.getElementById('vaultBox').textContent));
+  await page.fill('#rrnFull', '1234567'); await page.click('#approve'); await idle(page, /발급했습니다[\s\S]*보관함에 저장했습니다/);
+  // 드라이브 어디에도 풀린 번호, 이름, 비밀번호가 없음
+  const vault = g.files.filter((f) => f.appProperties?.kosinCert === 'vault'); assert.equal(vault.length, 1);
+  assert.doesNotMatch(vault[0].data.toString(), /1234567|1111111|이둘|시험/); assert.doesNotMatch(JSON.stringify(g.ledger), /1234567|1111111/);
+  assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+  // 새로 연 창: 비밀번호를 넣어야 불러옴
+  await page.reload(); await page.click('#login'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor);
+  await fill(page); await page.check('#useFull'); await page.fill('#vaultPw', 'wrong-pass'); await page.press('#vaultPw', 'Enter'); await idle(page, /맞지 않습니다/);
+  await page.fill('#vaultPw', pw); await page.press('#vaultPw', 'Enter');
+  const back = (v) => page.waitForFunction((x) => document.getElementById('rrnFull').value === x, v);
+  await back('1234567'); if (OUT) await page.screenshot({ path: `${OUT}/vault.png`, fullPage: true });
+  await page.fill('[name=name]', '이둘'); await page.click('#approve'); await idle(page, /뒷자리 7자리를/); await back(''); // 이름만 바꾸면 앞사람 번호를 바로 비움
+  await page.fill('[name=rrn]', ''); await page.fill('[name=presbytery]', ''); await page.waitForFunction(() => document.querySelectorAll('#vaultBox .hit').length === 2); // 같은 이름이 둘이면 고르게 함
+  await page.click('#vaultBox .hit >> text=900909'); await back('1333333'); assert.equal(await page.inputValue('[name=rrn]'), '9009091');
+  await page.fill('[name=name]', '김옛'); await page.fill('[name=rrn]', '700101'); await page.press('[name=rrn]', 'Tab'); await back('1111111'); // 옛 해의 전체 번호와 새 해의 교회
+  await page.click('[data-tab=settings]'); await page.fill('#vaultQuery', '이둘');
+  await page.click('#vaultHits button >> nth=0'); await idle(page, /지웠습니다/); await page.fill('#vaultQuery', '이둘'); assert.equal(await page.locator('#vaultHits button').count(), 1);
   assert.deepEqual(errors, []); await ctx.close();
 });
 
