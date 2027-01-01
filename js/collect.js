@@ -30,7 +30,7 @@ export function collect(w, O, asked) {
         const n = srl(a.getAttribute('href')); const r = a.closest('tr,li'); const t = a.textContent.trim();
         if (!n || !r || r.matches('.notice') || /#/.test(a.getAttribute('href')) || !t || seen.has(n)) continue;
         seen.add(n);
-        const no = r.querySelector('td.no, .no') || [...r.children].find((c) => /^\s*\d{1,7}\s*$/.test(c.textContent) && !c.contains(a));
+        const no = r.querySelector('td.no, .no, .num, .number') || r.children[[...(r.closest('table') || r).querySelectorAll('thead th, tr:first-child th')].findIndex((h) => /^(번호|no\.?)$/i.test(h.textContent.trim()))] || [...r.children].find((c) => /^\s*\d{1,7}\s*$/.test(c.textContent) && !c.contains(a));
         out.set(n, { url: link(n), title: t, no: (no ? no.textContent : '').replace(/\D/g, '').slice(0, 7), when: (r.querySelector('.time,.date,.regdate') || { textContent: '' }).textContent.trim(), replied: !!r.querySelector('.replyNum,.replyAndTrackback,.cmt,.comment') });
       }
       return [...out.values()];

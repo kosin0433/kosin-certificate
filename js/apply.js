@@ -61,18 +61,6 @@ export function parseApplication(raw) {
   return { text, ...out };
 }
 
-/** 카톡이나 메모처럼 칸 이름 없이 쓴 글에서 알아볼 수 있는 것만 뽑습니다. 사람이 확인하고 고치는 것을 전제로 합니다. */
-export function guess(raw) {
-  const a = parseApplication(raw); const t = a.text; const pick = (re) => t.match(re)?.[1] || '';
-  const who = [...t.matchAll(/([가-힣]{2,4})\s*((?:담임|부|원로|은퇴)?\s*(?:목사|강도사|전도사|선교사|장로))/g)].find((m) => !/^(담임|위임|원로|은퇴|임시|소속|교회)$|교회|노회/.test(m[1]))
-    || [...t.matchAll(/(?:목사|강도사|전도사|선교사)\s+([가-힣]{2,4})(?![가-힣])/g)].map((m) => [m[0], m[1], ''])[0];
-  const six = [...t.matchAll(/(?<!\d)(\d\d(\d\d)(\d\d))(?:\s*[-–]\s*([1-8])(?:\*+)?)?(?!\d)/g)].find((m) => Number(m[2]) >= 1 && Number(m[2]) <= 12 && Number(m[3]) >= 1 && Number(m[3]) <= 31);
-  return { ...a, church: a.church || pick(/([가-힣A-Za-z0-9]+교회)/), presbytery: a.presbytery || pick(/([가-힣]+노회)/), name: a.name || who?.[1] || '', role: a.role || (who?.[2] || '').replace(/\s/g, '').replace(/^목사$/, ''),
-    types: TYPES.filter((x) => a.types.includes(x) || (/증명/.test(t) && new RegExp(`${x}\\s*(?=증명|[,·/+]|와|과|및|하고|랑)`).test(t))),
-    copies: (a.copies || pick(/(\d+)\s*[부통](?![가-힣])/)).replace(/\D/g, ''), tel: a.tel || pick(/(?<!\d)(0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4})(?!\d)/), email: a.email || pick(/([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/),
-    rrn: a.rrn || (six ? six[1] + (six[4] || '') : ''), methods: a.method ? a.methods : methodsIn(t) };
-}
-
 /** 북마크에는 창을 열고 js/collect.js 를 부르는 일만 담습니다. 창은 누른 순간에 열어야 막히지 않으므로 먼저 엽니다. */
 export function bookmarklet(appUrl) {
   const code = `(()=>{const o=${JSON.stringify(new URL(appUrl).origin)},w=window.open(${JSON.stringify(appUrl)}+'#receive-'+Date.now(),'kosinCert');`
@@ -92,7 +80,7 @@ export function listen(onApply, onList) {
     if (!CONFIG.boardOrigins.includes(e.origin) || e.source !== window.opener) return;
     if (e.data?.type === 'kosin-list' && Array.isArray(e.data.items)) {
       const s = (v, n) => String(v || '').slice(0, n);
-      onList(e.data.items.slice(0, 100).map((x) => ({ kind: '게시판', text: hideRrn(s(x?.text, 20000)), source: s(x?.url, 300), title: s(x?.title, 100), no: s(x?.no, 7).replace(/\D/g, ''), when: s(x?.when, 40), replied: Boolean(x?.replied) })).filter((x) => x.text && CONFIG.boardOrigins.some((o) => x.source.startsWith(`${o}/`))), { failed: Number(e.data.failed) || 0, start: e.data.start !== false, more: Boolean(e.data.more) });
+      onList(e.data.items.slice(0, 100).map((x) => ({ kind: '게시판', text: hideRrn(s(x?.text, 20000)), source: s(x?.url, 300), title: s(x?.title, 100), no: s(x?.no, 7).replace(/\D/g, ''), when: s(x?.when, 40), replied: Boolean(x?.replied) })).filter((x) => x.text && CONFIG.boardOrigins.some((o) => x.source.startsWith(`${o}/`))), { failed: Number(e.data.failed) || 0, start: e.data.start !== false, more: Boolean(e.data.more), oldMark: e.data.items.every((x) => x?.no === undefined) });
       return;
     }
     if (e.data?.type !== 'kosin-apply' || typeof e.data.text !== 'string') return;
