@@ -3,6 +3,7 @@
 // 홈페이지에 부담을 주지 않게 한 번에 하나씩 사이를 두고 읽고, 막히거나 오류가 나면 바로 멈춥니다.
 // 읽기만 하며, 로그인한 사람이 볼 수 있는 글만 읽힙니다. 이 파일을 고치면 북마크를 다시 만들지 않아도 바로 반영됩니다.
 const PAUSE = 1500; // 글과 글 사이에 쉬는 시간(밀리초)
+const LIST_OPEN = false; // 홈페이지가 접속을 막아 목록에서 한꺼번에 읽기를 멈춰 둠. 글을 연 화면에서는 새로 접속하지 않으므로 그대로 됩니다.
 let running = null; // 읽는 중인 증명서 창. 북마크를 거듭 눌러도 겹쳐 읽지 않습니다.
 /** w: 증명서 창, O: 그 창의 주소, asked: 그 창이 준비되면 끝나는 약속 */
 export function collect(w, O, asked, pause = PAUSE) {
@@ -40,6 +41,7 @@ export function collect(w, O, asked, pause = PAUSE) {
     };
     const list = rows();
     if (!list.length) return send(single());
+    if (!LIST_OPEN) return send({ type: 'kosin-list', start: true, more: false, failed: 0, paused: true, items: [] });
     if (running && !running.closed) return;
     running = w;
     try {

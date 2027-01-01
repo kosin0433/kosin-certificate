@@ -738,7 +738,8 @@ async function saveManual() {
   } catch (e) { $('manualError').textContent = `저장하지 못했습니다. ${e.message}`; } finally { $('manualSave').disabled = false; }
 }
 /** 게시판 글은 한 쪽씩 나누어 옵니다. 앞서 불러온 신청에 더합니다. */
-async function receiveList(items, { failed, start, more, oldMark, stopped, left, old }) {
+async function receiveList(items, { failed, start, more, oldMark, stopped, left, old, paused }) {
+  if (paused) { showTab('inbox'); notice('홈페이지가 접속을 막는 일이 있어, 목록에서 한꺼번에 불러오기를 잠시 멈췄습니다. 지금은 아무 글도 읽지 않았습니다. 급한 신청은 그 글을 연 화면에서 북마크를 눌러 주세요.', true); return; }
   if (start) S.got = { n: 0, failed: 0 };
   const got = S.got; got.n += items.length; got.failed += failed; got.noNumber = items.length ? items.every((x) => !x.no) : got.noNumber;
   Inbox.addBoard(items); Inbox.addNumbers(old); got.old = (got.old || 0) + old.length;

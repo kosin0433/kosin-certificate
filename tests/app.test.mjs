@@ -46,7 +46,14 @@ async function fill(page) {
 }
 
 // 글 사이에 쉬는 시간을 시험에서만 줄입니다.
-const quick = (ctx) => ctx.route('**/js/collect.js', async (r) => { const q = await r.fetch(); await r.fulfill({ response: q, body: (await q.text()).replace('PAUSE = 1500', 'PAUSE = 30') }); });
+const quick = (ctx) => ctx.route('**/js/collect.js', async (r) => { const q = await r.fetch(); await r.fulfill({ response: q, body: (await q.text()).replace('PAUSE = 1500', 'PAUSE = 30').replace('LIST_OPEN = false', 'LIST_OPEN = true') }); });
+test('멈춰 둔 동안에는 목록에서 눌러도 홈페이지에 한 번도 접속하지 않음', async () => {
+  const { ctx, page, errors } = await open({ google: false }); const root = `http://127.0.0.1:${server.address().port}/board_TEST`; let hits = 0;
+  await ctx.route(`${root}**`, (r) => { hits += 1; return r.fulfill({ contentType: 'text/html; charset=utf-8', body: '<table class="bd_lst"><tr><td class="no">7</td><td><a href="/board_TEST/100007">신청</a></td></tr></table>' }); });
+  const code = decodeURIComponent((await page.getAttribute('#bookmarklet', 'href')).slice(11)); const board = await ctx.newPage(); await board.goto(root);
+  const [app] = await Promise.all([ctx.waitForEvent('page'), board.evaluate((c) => { (0, eval)(c); }, code)]);
+  await app.waitForFunction(() => /잠시 멈췄습니다/.test(document.getElementById('notice').textContent)); assert.equal(hits, 1); assert.deepEqual(errors, []); await ctx.close(); // 1번은 목록을 연 것
+});
 
 test('신청 글부터 발급, 이메일까지', async () => {
   const { ctx, g, page, errors } = await open(); await setup(page);
