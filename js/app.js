@@ -676,7 +676,7 @@ function drawRows() {
       for (const m of remaining(r)) act.push(b(`${m} 완료`, () => changeRow(r, `${r.발급번호}호를 ${m}(으)로 보낸 것으로 적을까요?`, sentChange(stamp(), m))));
     }
     if (r.상태 !== '취소') act.push(b('취소', () => changeRow(r, `${r.발급번호}호를 취소할까요? 이 번호는 다시 쓰지 않습니다.`, { 상태: '취소' })));
-    return el('tr', { className: r.상태 === '취소' ? 'void' : '' }, ...[r.발급번호, r.발급일, r.종류, r.교회명, r.성명, r.받는방법, r.상태, r.발송기록].map((v) => el('td', { textContent: v })), el('td', {}, ...act));
+    return el('tr', { className: r.상태 === '취소' ? 'void' : '' }, ...[r.발급번호, r.발급일, r.종류, r.교회명, r.성명, r.받는방법, r.상태, r.발송기록].map((v, i) => (i === 6 && v && v !== '취소' ? el('td', {}, el('span', { className: `st ${v === '발송' ? 'ok' : ''}`, textContent: v })) : el('td', { textContent: v }))), el('td', {}, ...act));
   }));
 }
 const changeRow = (r, ask, change) => window.confirm(ask) && run('발급대장을 고치는 중입니다.', async () => { await S.ledger.update(r.처리ID, change); await loadRows(); return '발급대장을 고쳤습니다.'; });
@@ -716,7 +716,7 @@ function drawInbox() {
   $('inboxRows').replaceChildren(...list.map((x) => el('tr', {},
     ...[when(x.when).replace(/^(\d{4})-(\d\d)-(\d\d)/, '$1.$2.$3') + (x.manual ? ' 넣음' : ''), x.by ? `${x.kind} (${x.by})` : x.no ? `${x.kind} ${x.no}번` : x.kind, x.a.to || x.title || '', x.a.church || '', x.a.name || '', x.a.types.join(', '), x.a.methods.join(', '),
       bin ? `${when(x.trashed).slice(5).replace('-', '.')} 지움` : !x.text ? `읽기 전${x.replied ? ' (댓글 있음)' : ''}` : `${x.done.length ? '발급 완료' : '새 신청'}${x.changed ? ` (${when(x.changed).slice(5, 10).replace('-', '.')} 내용 바뀜)` : ''}`].map((v, i) => {
-      const td = el('td', { textContent: v }); td.dataset.name = ['받은 때', '어디서', '신청인', '교회', '성명', '증명서', '받는 방법', '상태'][i];
+      const td = i === 7 ? el('td', {}, el('span', { className: `st ${bin || x.done.length ? 'ok' : x.text ? '' : 'wait'}`, textContent: v })) : el('td', { textContent: v }); td.dataset.name = ['받은 때', '어디서', '신청인', '교회', '성명', '증명서', '받는 방법', '상태'][i];
       if (i === 7 && x.done.length) { td.title = `${x.done.join(', ')}호`; td.className = 'done'; }
       if (i === 0) { const c = el('input', { type: 'checkbox', checked: S.picked.has(x.source), onchange: () => { if (c.checked) S.picked.add(x.source); else S.picked.delete(x.source); syncPicked(); } }); c.setAttribute('aria-label', `${x.a.church || ''} ${x.a.name || ''} 신청 고르기`); td.prepend(c); }
       return td;
