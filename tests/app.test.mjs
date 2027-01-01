@@ -292,8 +292,10 @@ test('전에 발급한 분은 발급대장의 가린 번호가 채워지고, 다
   const has = (v, hint) => page.waitForFunction(([x, h]) => document.querySelector('[name=rrn]').value === x && new RegExp(h).test(document.getElementById('rrnHint').textContent), [v, hint]);
   const put = async (o) => { for (const [k, v] of Object.entries(o)) await page.fill(`[name=${k}]`, v); await page.press('[name=name]', 'Tab'); };
   await put({ church: '시험교회', presbytery: '가나노회', name: '홍길동' }); await has('8001012', '2027-0002호'); // 가장 새 기록, 취소한 것은 빼고
-  await put({ presbytery: '다라노회' }); await has('', '^$'); // 노회가 다르면 다른 교회
-  await put({ presbytery: '가나노회', church: '둘교회', name: '김둘' }); await has('', '둘 이상');
+  await put({ presbytery: '다라노회' }); await has('', '교회나 노회가 다른'); // 노회가 다르면 다른 교회이므로 고르게만 함
+  await page.click('#rrnPick .hit'); await has('8001012', '고르셨습니다');
+  await put({ presbytery: '가나노회', church: '둘교회', name: '김둘' }); await has('', '둘 이상'); assert.equal(await page.locator('#rrnPick .hit').count(), 2);
+  await page.click('#rrnPick .hit >> text=700101'); await has('7001011', '2027-0004호'); await put({ name: '김둘없음' }); await has('', '찾지 못했습니다.*보관함을 만들고'); await put({ name: '김둘' }); await has('', '둘 이상');
   await page.fill('[name=rrn]', '750505'); await page.press('[name=rrn]', 'Tab'); await put({}); await page.fill('[name=purpose]', '은행'); await has('7505051', '2027-0005호');
   await page.click('#reset'); await put({ name: '홍길동' }); await page.fill('[name=rrn]', '850505'); await page.press('[name=rrn]', 'Tab'); await put({ church: '시험교회' }); await has('8505051', '1을 넣었'); // 생년월일이 다른 동명이인
   await page.click('#reset'); await put({ name: '홍길동' }); await page.fill('[name=rrn]', '8001011'); await put({ church: '시험교회' }); await page.waitForTimeout(500); await has('8001011', '^$'); // 직접 적은 번호는 그대로
@@ -324,6 +326,11 @@ test('전체 번호는 암호화한 보관함에만 저장하고, 뒷자리를 �
   assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
   // 새로 연 창: 비밀번호를 넣어야 불러옴
   await page.reload(); await page.click('#login'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor);
+  // 생년월일이 없는 신청: 보관함이 잠겨 있으면 그 자리에서 열어 예전 대장에서 채움
+  await page.click('[data-tab=make]'); await page.fill('#applyText', '교회명 : 시험교회\n노회명 : 가나노회\n대표자성명 : 김옛 목사\n신청증명서 : 소속'); await page.click('#readApply'); await page.waitForSelector('#vaultPw3');
+  assert.match(await page.textContent('#rrnHint'), /생년월일이 없고.*보관함을 열면/); await page.fill('#vaultPw3', pw); await page.press('#vaultPw3', 'Enter');
+  await page.waitForFunction(() => document.querySelector('[name=rrn]').value === '7001011' && /보관함\(시험\) 기록/.test(document.getElementById('rrnHint').textContent));
+  await page.click('[data-tab=settings]'); await page.click('#vaultPanel >> text=잠그기');
   await fill(page); await page.check('#useFull'); await page.fill('#vaultPw', 'wrong-pass'); await page.press('#vaultPw', 'Enter'); await idle(page, /맞지 않습니다/);
   await page.fill('#vaultPw', pw); await page.press('#vaultPw', 'Enter');
   const back = (v) => page.waitForFunction((x) => document.getElementById('rrnFull').value === x, v);

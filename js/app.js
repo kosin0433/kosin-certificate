@@ -58,10 +58,11 @@ function field(f) {
   if (f.key === 'rrn') {
     input.inputMode = 'numeric'; input.placeholder = '8001011';
     const hint = el('p', { id: 'rrnHint', className: 'hint' });
-    input.oninput = () => { input.value = rrnHead(input.value); S.form.rrnAuto = input.value.length === 6; S.form.rrn = rrnOrOne(input.value); S.form.rrnFrom = ''; hint.textContent = rrnNote(); later(); };
+    input.oninput = () => { input.value = rrnHead(input.value); S.form.rrnAuto = input.value.length === 6; S.form.rrn = rrnOrOne(input.value); S.form.rrnFrom = ''; S.form.rrnPick = null; hint.textContent = rrnNote(); drawPick(pick); later(); };
     input.onchange = () => { input.value = S.form.rrn; later(); }; // 적는 동안에는 일곱째 숫자를 이어서 칠 수 있게 두고, 칸을 벗어날 때 1을 보여 줌
-    hint.textContent = rrnNote();
-    return el('div', {}, el('label', {}, f.label, input), hint);
+    const pick = el('div', { id: 'rrnPick' });
+    hint.textContent = rrnNote(); drawPick(pick);
+    return el('div', {}, el('label', {}, f.label, input), hint, pick);
   }
   if (f.key === 'church') return churchField(f, input);
   return el('label', { className: /addr|Addr|fact/.test(f.key) ? 'wide' : '' }, f.label, input);
@@ -70,7 +71,7 @@ function field(f) {
 const rrnNote = () => S.form.rrnFrom || (S.form.rrnAuto ? '뒷자리 첫 숫자에 1을 넣었습니다. 여자는 2, 2000년 이후 출생은 남 3, 여 4로 고쳐 주세요.' : '');
 const squash = (v) => String(v || '').replace(/\s/g, '');
 /**
- * 이름과 생년월일이 같은 기록이 있으면 일곱째 숫자를 채웁니다. 생년월일을 적지 않았으면 이름, 교회, 노회가 같은 사람이 한 명일 때만 채웁니다.
+ * 이름과 생년월일이 같은 기록이 있으면 일곱째 숫자를 채웁니다. 생년월일이 없으면 이름, 교회, 노회가 같은 사람이 한 명일 때만 채우고, 여럿이거나 이름만 같으면 고르게 합니다.
  * 직접 적은 번호는 바꾸지 않습니다.
  */
 function recall() {
@@ -78,21 +79,38 @@ function recall() {
   if (locked() || !box || (document.activeElement === box && box.value && !f.rrnFrom) || $('useFull').checked) return;
   const birth = f.rrnAuto ? f.rrn.slice(0, 6) : ''; const key = [f.name, f.church, f.presbytery, birth].map(squash).join('|');
   if (f.rrnKey === key) return;
+  f.rrnPick = null;
   if (f.rrnFrom && !birth) Object.assign(f, { rrn: '', rrnFrom: '' }); // 이름이나 교회를 고치면 앞사람 번호를 비움
   f.rrnKey = key;
   if (squash(f.name) && (birth || !f.rrn)) {
     const issued = S.rows.filter((r) => r.상태 !== '취소' && /^\d{6}-[1-8]\*{6}$/.test(r['주민등록번호(가림)'])).map((r) => ({
       n: r.성명, p: r.노회, h: rrnHead(r['주민등록번호(가림)']), at: [r.교회명, r.비고.match(/주소록 이름: (.+)$/)?.[1]], from: `발급대장의 ${r.발급번호}호(${r.교회명})` }));
     const kept = Vault.list().map((x) => ({ ...x, at: [x.c], from: `보관함(${x.c})` }));
-    const old = [...issued, ...kept].filter((x) => Vault.nameKey(x.n) === Vault.nameKey(f.name) && (birth ? x.h.startsWith(birth) : x.at.some((c) => Vault.sameChurch({ c, p: x.p }, f.church, f.presbytery))));
-    if (new Set(old.map((x) => x.h.slice(0, 6))).size > 1) f.rrnFrom = '이름과 교회가 같은 분이 둘 이상 있어 번호를 채우지 않았습니다.';
+    const named = [...issued, ...kept].filter((x) => Vault.nameKey(x.n) === Vault.nameKey(f.name));
+    const old = named.filter((x) => (birth ? x.h.startsWith(birth) : x.at.some((c) => Vault.sameChurch({ c, p: x.p }, f.church, f.presbytery))));
+    const people = (list) => [...new Map([...list].reverse().map((x) => [x.h.slice(0, 6), x])).values()].reverse(); // 한 사람에 새 기록 하나
+    if (new Set(old.map((x) => x.h.slice(0, 6))).size > 1) Object.assign(f, { rrnFrom: '이름과 교회가 같은 분이 둘 이상 있습니다. 맞는 분을 눌러 주세요.', rrnPick: { list: people(old) } });
     else if (old.length) Object.assign(f, { rrn: old[0].h, rrnFrom: `${old[0].from} 기록에서 가져왔습니다. 다르면 고쳐 주세요.`, rrnAuto: false });
+    else if (!birth) {
+      const shut = Vault.exists() && !Vault.isOpen();
+      f.rrnPick = { list: people(named).slice(0, 10), shut };
+      f.rrnFrom = [named.length ? '이름은 같지만 교회나 노회가 다른 기록입니다. 맞는 분이 있으면 눌러 주세요.' : '생년월일이 없고, 발급대장에서도 전에 발급한 기록을 찾지 못했습니다.',
+        shut ? '예전 대장의 기록은 보관함을 열면 찾습니다.' : !Vault.exists() ? '설정에서 보관함을 만들고 예전 발급대장을 넣으면 거기서도 찾습니다.' : ''].filter(Boolean).join(' ');
+    }
   }
-  box.value = f.rrn || ''; $('rrnHint').textContent = rrnNote();
+  box.value = f.rrn || ''; $('rrnHint').textContent = rrnNote(); drawPick($('rrnPick'));
   if (document.activeElement === box) box.select(); // 바로 고쳐 칠 수 있게
 }
 // ---------------------------------------------------------------- 전체 번호 보관함
 const masked = (x) => `${x.n} ${maskRrn(x.h)} ${[x.c, x.p].filter(Boolean).join(', ')}`;
+/** 주민등록번호 칸 아래에 고를 사람과 보관함 열기를 보여 줍니다. */
+function drawPick(out) {
+  const f = S.form; const { list = [], shut } = f.rrnPick || {};
+  out.replaceChildren(...list.map((x) => el('button', { type: 'button', className: 'hit', textContent: `${maskRrn(x.h)} ${[x.at[0], x.p].filter(Boolean).join(', ')}`, onclick: () => {
+    Object.assign(f, { rrn: x.h, rrnAuto: false, rrnPick: null, rrnFrom: `${x.from} 기록에서 고르셨습니다. 다르면 고쳐 주세요.` });
+    document.querySelector('[name=rrn]').value = x.h; $('rrnHint').textContent = rrnNote(); drawPick(out); later();
+  } })), ...(shut ? [unlocker('vaultPw3')] : []));
+}
 function unlocker(id, done) {
   const pw = el('input', { type: 'password', id, autocomplete: 'off' });
   const go = () => run('보관함을 여는 중입니다.', async () => { const v = pw.value; pw.value = ''; await Vault.unlock(v); S.form.rrnKey = ''; S.fullKey = ''; drawVault(); draw(); done?.(); return '보관함을 열었습니다. 이 창을 닫을 때까지 열려 있습니다.'; });
