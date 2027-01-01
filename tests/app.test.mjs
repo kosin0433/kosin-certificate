@@ -264,20 +264,29 @@ test('게시판 목록에서 북마크를 누르면 신청 글이 모두 신청�
   const { ctx, g, page, errors } = await open(); await setup(page);
   const root = `http://127.0.0.1:${server.address().port}/board_TEST`;
   const post = (i) => `<div class="rd"><table class="et_vars"><tr><th>신청인</th><td>신청${i} 목사</td></tr><tr><th>노회명</th><td>가나노회</td></tr><tr><th>교회명</th><td>시험교회</td></tr><tr><th>대표자성명</th><td>홍길동 목사</td></tr><tr><th>신청증명서</th><td>소속</td></tr><tr><th>생년월일</th><td>80.1.01</td></tr></table><div class="xe_content"><p>빨리 부탁합니다</p></div><div class="fdb_lst"><div class="xe_content">교회명 : 댓글교회</div></div></div>`;
-  const list = `<table class="bd_lst"><tr class="notice"><td><a href="/board_TEST/900001">공지</a></td></tr>${[1, 2, 3].map((i) => `<tr><td class="no">${700 + i}</td><td class="title"><a href="/board_TEST/10000${i}">신청합니다 ${i}</a>${i === 3 ? '<a class="replyNum" href="/board_TEST/100003#comment">1</a>' : ''}</td><td class="time">2027.01.0${i}</td></tr>`).join('')}</table>`;
-  await ctx.route(`${root}**`, (r) => { const n = r.request().url().match(/10000(\d)/)?.[1]; return n === '2' ? r.fulfill({ status: 500 }) : r.fulfill({ contentType: 'text/html; charset=utf-8', body: n ? post(n) : list }); });
+  let shown = [3, 2, 1]; const list = () => `<table class="bd_lst"><tr class="notice"><td><a href="/board_TEST/900001">공지</a></td></tr>${shown.map((i) => `<tr><td class="no">${700 + i}</td><td class="title"><a href="/board_TEST/10000${i}">신청합니다 ${i}</a>${i === 3 ? '<a class="replyNum" href="/board_TEST/100003#comment">1</a>' : ''}</td><td class="time">2027.01.0${i}</td></tr>`).join('')}</table>`;
+  await ctx.route(`${root}**`, (r) => { const n = r.request().url().match(/10000(\d)/)?.[1]; return n === '2' ? r.fulfill({ status: 500 }) : r.fulfill({ contentType: 'text/html; charset=utf-8', body: n ? post(n) : list() }); });
   const code = decodeURIComponent((await page.getAttribute('#bookmarklet', 'href')).slice(11));
   const press = async (u) => { const board = await ctx.newPage(); await board.goto(u); const [app] = await Promise.all([ctx.waitForEvent('page'), board.evaluate((c) => { (0, eval)(c); }, code)]); return app; };
   const app = await press(root); await app.waitForFunction(() => document.querySelectorAll('#inboxRows tr').length === 2 && document.getElementById('login').textContent === '로그아웃');
   assert.match(await app.textContent('#notice'), /2건을 가져왔습니다. 1건은 읽지 못/);
-  assert.match(await app.textContent('#inboxRows tr >> nth=0'), /2027.01.01게시판 701번신청1 목사시험교회홍길동소속새 신청/); assert.match(await app.textContent('#inboxRows tr >> nth=1'), /새 신청/);
+  assert.match(await app.textContent('#inboxRows tr >> nth=0'), /2027.01.03게시판 703번신청3 목사시험교회홍길동소속새 신청/); assert.match(await app.textContent('#inboxRows tr >> nth=1'), /새 신청/);
   if (OUT) await app.screenshot({ path: `${OUT}/inbox.png` });
   app.on('dialog', (d) => d.accept());
   await app.click('#inboxRows >> text=이 신청으로 만들기 >> nth=0'); await app.click('.hit >> nth=0'); // 생년월일만 있어도 1을 넣어 발급
-  await app.click('#approve'); await idle(app, /1건을 발급/); assert.equal(g.ledger[1][16], `${root}/100001`);
+  await app.click('#approve'); await idle(app, /1건을 발급/); assert.equal(g.ledger[1][16], `${root}/100003`);
   await app.click('[data-tab=inbox]'); await app.waitForFunction(() => /발급 완료[\s\S]*새 신청/.test(document.getElementById('inboxRows').textContent)); if (OUT) await app.screenshot({ path: `${OUT}/inbox.png` });
-  await app.click('#inboxRows >> text=숨기기 >> nth=1'); await app.waitForFunction(() => document.querySelectorAll('#inboxRows tr').length === 1);
-  await app.check('#inboxAll'); assert.match(await app.textContent('#inboxRows'), /발급 완료[\s\S]*다시 보이기/); await app.close();
+  // 다시 불러와도 앞의 신청이 남고 같은 글은 겹치지 않음. 창을 새로 열어도 남음
+  const saved = () => JSON.parse(g.files.find((f) => f.appProperties?.kosinCert === 'inbox-board').data.toString()).map((x) => x.source.slice(-1));
+  assert.deepEqual(saved(), ['3', '1']);
+  const again = async (ids, n) => { shown = ids; const w = await press(root); await w.waitForFunction((c) => new RegExp(`새로 들어온 신청은 ${c}건`).test(document.getElementById('notice').textContent), n); return w; };
+  const two = await again([3, 4], 1); two.on('dialog', (d) => d.accept()); assert.equal(await two.locator('#inboxRows tr').count(), 3); assert.deepEqual(saved(), ['4', '3', '1']);
+  await two.reload(); await two.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor); await two.click('[data-tab=inbox]'); await two.waitForFunction(() => document.querySelectorAll('#inboxRows tr').length === 3);
+  // 골라서 한꺼번에 지우기: 보이는 것만 지워지고, 지운 글은 다시 들어오지 않음
+  assert.ok(await two.isDisabled('#inboxDelete')); await two.check('#inboxPick'); assert.match(await two.textContent('#inboxDelete'), /3건/);
+  await two.check('#inboxNew'); assert.match(await two.textContent('#inboxDelete'), /2건/); if (OUT) await two.screenshot({ path: `${OUT}/inbox-pick.png` });
+  await two.click('#inboxDelete'); await idle(two, /2건을 신청함에서 지웠/); await two.uncheck('#inboxNew'); assert.match(await two.textContent('#inboxRows'), /발급 완료/); assert.deepEqual(saved(), ['3']);
+  const three = await again([1, 3, 4, 5], 1); assert.deepEqual(saved(), ['5', '3']); await two.close(); await three.close(); await app.close();
   const single = await press(`${root}/100001`); await single.waitForFunction(() => document.querySelector('[name=church]')?.value === '시험교회'); // 글 하나, 댓글은 읽지 않음
   assert.deepEqual(errors, []); await ctx.close();
 });
@@ -352,13 +361,13 @@ test('게시판 다음 쪽까지 읽고, 받는 방법을 구분하며, 신청�
     const u = new URL(r.request().url()); const n = Number(u.pathname.split('/')[2]); const html = (body) => r.fulfill({ contentType: 'text/html; charset=utf-8', body });
     if (n) return html(`<table class="et_vars"><tr><th>신청인</th><td>아무개${n} 목사</td></tr><tr><th>교회명</th><td>이름이아주아주긴시험교회와공백없는이름${n}</td></tr><tr><th>대표자성명</th><td>홍길동</td></tr><tr><th>신청증명서</th><td>소속, 재직, 대표자, 직인</td></tr><tr><th>${n % 2 ? '수신방법' : '처음 보는 칸'}</th><td>${how[n % 4]}</td></tr><tr><th>이메일</th><td>a@example.com</td></tr></table>`);
     const p = Math.min(Number(u.searchParams.get('page')) || 1, 3); asked.push(p); // 실제 게시판처럼 마지막 쪽을 넘으면 마지막 쪽을 보여 줌
-    return html(`<table class="bd_lst">${Array.from({ length: p === 3 ? 5 : 20 }, (_, i) => row(1000 * p + i)).join('')}</table><a href="${root}?page=2">2</a>`);
+    return html(`<table class="bd_lst">${Array.from({ length: p === 3 ? 5 : 20 }, (_, i) => row(1000 * (5 - p) + 19 - i)).join('')}</table><a href="${root}?page=2">2</a>`);
   });
   const code = decodeURIComponent((await page.getAttribute('#bookmarklet', 'href')).slice(11));
   const board = await ctx.newPage(); await board.goto(root); const [app] = await Promise.all([ctx.waitForEvent('page'), board.evaluate((c) => { (0, eval)(c); }, code)]);
-  await app.waitForFunction(() => /45건을 가져왔습니다\.$/.test(document.getElementById('notice').textContent)); assert.equal(await app.locator('#inboxRows tr').count(), 45); assert.deepEqual(asked, [1, 2, 3, 3]);
-  assert.deepEqual(await app.evaluate(() => [...document.querySelectorAll('#inboxRows tr')].slice(0, 4).map((r) => r.cells[6].textContent)), ['게시판', '이메일', '게시판', '우편, 이메일']);
-  assert.equal(await app.textContent('#inboxRows tr:first-child td:nth-child(2)'), '게시판 21000번');
+  await app.waitForFunction(() => /45건을 가져왔습니다\..*로그인하면/.test(document.getElementById('notice').textContent)); assert.equal(await app.locator('#inboxRows tr').count(), 45); assert.deepEqual(asked, [1, 2, 3, 3]);
+  assert.deepEqual(await app.evaluate(() => [...document.querySelectorAll('#inboxRows tr')].slice(0, 4).map((r) => r.cells[6].textContent)), ['우편, 이메일', '게시판', '이메일', '게시판']);
+  assert.equal(await app.textContent('#inboxRows tr:first-child td:nth-child(2)'), '게시판 24019번');
   for (const width of [1280, 1000, 821, 700, 375]) {
     await app.setViewportSize({ width, height: 700 }); assert.ok(await app.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && document.querySelector('#tab-inbox .scroll').scrollWidth <= document.querySelector('#tab-inbox .scroll').clientWidth + 1), `가로 넘침 ${width}`);
     if (OUT && [1000, 375].includes(width)) await app.screenshot({ path: `${OUT}/inbox-${width}.png` });
@@ -376,7 +385,8 @@ test('전화, 카톡, 메모 신청을 직접 넣고, 고치고, 발급하면 �
   await page.click('#manualAdd'); await page.selectOption('#manualHow', '카톡'); await page.fill('#manualBy', '박간사');
   await page.fill('#manualRaw', '안녕하세요 가나노회 시험교회 홍길동 목사님 소속, 대표자증명서 2부 부탁드립니다\n800101 이고요 hong@example.com 메일로 보내주세요. 010-0000-0000'); await page.click('#manualRead');
   for (const [k, v] of Object.entries({ church: '시험교회', presbytery: '가나노회', name: '홍길동', copies: '2', rrn: '800101', email: 'hong@example.com', tel: '010-0000-0000' })) assert.equal(await page.inputValue(`[name=m-${k}]`), v, k);
-  await put({ memo: '급함', purpose: '은행' }); if (OUT) await page.screenshot({ path: `${OUT}/manual.png` }); await page.click('#manualSave');
+  assert.equal(await page.inputValue('[name=m-purpose]'), '기타'); assert.equal(await page.locator('#manualFields .guessed').count(), 2); if (OUT) await page.screenshot({ path: `${OUT}/guess.png` });
+  await put({ memo: '급함', purpose: '은행' }); assert.equal(await page.locator('#manualFields .guessed').count(), 1); if (OUT) await page.screenshot({ path: `${OUT}/manual.png` }); await page.click('#manualSave');
   await page.waitForFunction(() => document.querySelectorAll('#inboxRows tr').length === 2);
   assert.match((await rows())[0], /카톡 \(박간사\)시험교회홍길동소속, 대표자이메일새 신청/); assert.match((await rows())[1], /^\d{4}\.\d\d\.\d\d \d\d:\d\d 넣음전화시험교회김전화재직우편새 신청/);
   assert.doesNotMatch(g.files.find((f) => f.appProperties?.kosinCert === 'inbox-manual').data.toString(), /234567/);

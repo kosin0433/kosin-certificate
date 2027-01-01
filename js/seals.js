@@ -2,14 +2,15 @@
 // 목록 파일 하나와 그림 묶음 여러 개로 나누어, 필요한 교회의 묶음만 내려받습니다.
 import * as G from './google.js';
 import { readAsset } from './render.js';
+import { churchKey, presbyteryKey } from './keys.js';
+
+export { churchKey, presbyteryKey };
 
 const PART = 2_500_000; // 한 묶음의 크기(글자 수). 드라이브 한 번 올리기 한도(5MB)보다 작게.
 const json = (o) => new Blob([JSON.stringify(o)], { type: 'application/json' });
 const parts = new Map(); // 내려받은 묶음
 let index = null;
 
-export const churchKey = (s) => String(s || '').replace(/대한예수교장[로노]회/, '').replace(/[([].*?[)\]]/g, '').replace(/[\s()[\]]/g, '').replace(/교회$/, '');
-export const presbyteryKey = (s) => String(s || '').replace(/[([].*?[)\]]/g, '').replace(/\s/g, '').replace(/노회$/, '');
 const tabKey = (s) => churchKey(s).replace(/\d+$/, '');
 export const count = () => index?.items.length || 0;
 export const reset = () => { index = null; parts.clear(); };
