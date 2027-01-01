@@ -264,13 +264,13 @@ test('게시판 목록에서 북마크를 누르면 신청 글이 모두 신청�
   const { ctx, g, page, errors } = await open(); await setup(page);
   const root = `http://127.0.0.1:${server.address().port}/board_TEST`;
   const post = (i) => `<div class="rd"><table class="et_vars"><tr><th>신청인</th><td>신청${i} 목사</td></tr><tr><th>노회명</th><td>가나노회</td></tr><tr><th>교회명</th><td>시험교회</td></tr><tr><th>대표자성명</th><td>홍길동 목사</td></tr><tr><th>신청증명서</th><td>소속</td></tr><tr><th>생년월일</th><td>80.1.01</td></tr></table><div class="xe_content"><p>빨리 부탁합니다</p></div><div class="fdb_lst"><div class="xe_content">교회명 : 댓글교회</div></div></div>`;
-  const list = `<table class="bd_lst"><tr class="notice"><td><a href="/board_TEST/900001">공지</a></td></tr>${[1, 2, 3].map((i) => `<tr><td class="title"><a href="/board_TEST/10000${i}">신청합니다 ${i}</a>${i === 3 ? '<a class="replyNum" href="/board_TEST/100003#comment">1</a>' : ''}</td><td class="time">2027.01.0${i}</td></tr>`).join('')}</table>`;
+  const list = `<table class="bd_lst"><tr class="notice"><td><a href="/board_TEST/900001">공지</a></td></tr>${[1, 2, 3].map((i) => `<tr><td class="no">${700 + i}</td><td class="title"><a href="/board_TEST/10000${i}">신청합니다 ${i}</a>${i === 3 ? '<a class="replyNum" href="/board_TEST/100003#comment">1</a>' : ''}</td><td class="time">2027.01.0${i}</td></tr>`).join('')}</table>`;
   await ctx.route(`${root}**`, (r) => { const n = r.request().url().match(/10000(\d)/)?.[1]; return n === '2' ? r.fulfill({ status: 500 }) : r.fulfill({ contentType: 'text/html; charset=utf-8', body: n ? post(n) : list }); });
   const code = decodeURIComponent((await page.getAttribute('#bookmarklet', 'href')).slice(11));
   const press = async (u) => { const board = await ctx.newPage(); await board.goto(u); const [app] = await Promise.all([ctx.waitForEvent('page'), board.evaluate((c) => { (0, eval)(c); }, code)]); return app; };
   const app = await press(root); await app.waitForFunction(() => document.querySelectorAll('#inboxRows tr').length === 2 && document.getElementById('login').textContent === '로그아웃');
   assert.match(await app.textContent('#notice'), /2건을 가져왔습니다. 1건은 읽지 못/);
-  assert.match(await app.textContent('#inboxRows tr >> nth=0'), /2027.01.01게시판신청1 목사시험교회홍길동소속새 신청/); assert.match(await app.textContent('#inboxRows tr >> nth=1'), /새 신청/);
+  assert.match(await app.textContent('#inboxRows tr >> nth=0'), /2027.01.01게시판 701번신청1 목사시험교회홍길동소속새 신청/); assert.match(await app.textContent('#inboxRows tr >> nth=1'), /새 신청/);
   if (OUT) await app.screenshot({ path: `${OUT}/inbox.png` });
   app.on('dialog', (d) => d.accept());
   await app.click('#inboxRows >> text=이 신청으로 만들기 >> nth=0'); await app.click('.hit >> nth=0'); // 생년월일만 있어도 1을 넣어 발급
@@ -340,7 +340,7 @@ test('전체 번호는 암호화한 보관함에만 저장하고, 뒷자리를 �
 test('게시판 다음 쪽까지 읽고, 받는 방법을 구분하며, 신청함에 좌우 스크롤이 없음', async () => {
   const { ctx, page, errors } = await open();
   const root = `http://127.0.0.1:${server.address().port}/board_TEST`; const how = ['PDF파일(사본)', 'PDF파일(이메일)(사본)', 'PDF파일(게시판댓글)(사본)', '우편(원본), PDF파일(이메일)(사본)']; const asked = [];
-  const row = (n) => `<tr><td class="title"><a href="/board_TEST/${n}?page=9">신청 ${n}</a></td><td class="time">2027.01.01</td></tr>`;
+  const row = (n) => `<tr><td>${n + 20000}</td><td class="title"><a href="/board_TEST/${n}?page=9">신청 ${n}</a></td><td class="time">2027.01.01</td></tr>`;
   await ctx.route(`${root}**`, (r) => {
     const u = new URL(r.request().url()); const n = Number(u.pathname.split('/')[2]); const html = (body) => r.fulfill({ contentType: 'text/html; charset=utf-8', body });
     if (n) return html(`<table class="et_vars"><tr><th>신청인</th><td>아무개${n} 목사</td></tr><tr><th>교회명</th><td>이름이아주아주긴시험교회와공백없는이름${n}</td></tr><tr><th>대표자성명</th><td>홍길동</td></tr><tr><th>신청증명서</th><td>소속, 재직, 대표자, 직인</td></tr><tr><th>${n % 2 ? '수신방법' : '처음 보는 칸'}</th><td>${how[n % 4]}</td></tr><tr><th>이메일</th><td>a@example.com</td></tr></table>`);
@@ -351,6 +351,7 @@ test('게시판 다음 쪽까지 읽고, 받는 방법을 구분하며, 신청�
   const board = await ctx.newPage(); await board.goto(root); const [app] = await Promise.all([ctx.waitForEvent('page'), board.evaluate((c) => { (0, eval)(c); }, code)]);
   await app.waitForFunction(() => /45건을 가져왔습니다\.$/.test(document.getElementById('notice').textContent)); assert.equal(await app.locator('#inboxRows tr').count(), 45); assert.deepEqual(asked, [1, 2, 3, 3]);
   assert.deepEqual(await app.evaluate(() => [...document.querySelectorAll('#inboxRows tr')].slice(0, 4).map((r) => r.cells[6].textContent)), ['게시판', '이메일', '게시판', '우편, 이메일']);
+  assert.equal(await app.textContent('#inboxRows tr:first-child td:nth-child(2)'), '게시판 21000번');
   for (const width of [1280, 1000, 821, 700, 375]) {
     await app.setViewportSize({ width, height: 700 }); assert.ok(await app.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && document.querySelector('#tab-inbox .scroll').scrollWidth <= document.querySelector('#tab-inbox .scroll').clientWidth + 1), `가로 넘침 ${width}`);
     if (OUT && [1000, 375].includes(width)) await app.screenshot({ path: `${OUT}/inbox-${width}.png` });
@@ -370,7 +371,7 @@ test('전화, 카톡, 메모 신청을 직접 넣고, 고치고, 발급하면 �
   for (const [k, v] of Object.entries({ church: '시험교회', presbytery: '가나노회', name: '홍길동', copies: '2', rrn: '800101', email: 'hong@example.com', tel: '010-0000-0000' })) assert.equal(await page.inputValue(`[name=m-${k}]`), v, k);
   await put({ memo: '급함', purpose: '은행' }); if (OUT) await page.screenshot({ path: `${OUT}/manual.png` }); await page.click('#manualSave');
   await page.waitForFunction(() => document.querySelectorAll('#inboxRows tr').length === 2);
-  assert.match((await rows())[0], /카톡 \(박간사\)시험교회홍길동소속, 대표자이메일새 신청/); assert.match((await rows())[1], /전화시험교회김전화재직우편새 신청/);
+  assert.match((await rows())[0], /카톡 \(박간사\)시험교회홍길동소속, 대표자이메일새 신청/); assert.match((await rows())[1], /^\d{4}\.\d\d\.\d\d \d\d:\d\d 넣음전화시험교회김전화재직우편새 신청/);
   assert.doesNotMatch(g.files.find((f) => f.appProperties?.kosinCert === 'inbox-manual').data.toString(), /234567/);
   await page.click('#inboxRows >> text=고치기 >> nth=0'); assert.equal(await page.inputValue('[name=m-memo]'), '급함'); await put({ church: '시험제일교회' }); await page.click('#manualSave'); await idle(page, /고쳤습니다/); assert.match((await rows())[0], /시험제일교회/);
   await page.click('#inboxRows >> text=고치기 >> nth=0'); await put({ church: '시험교회' }); await page.click('#manualSave'); await page.waitForFunction(() => !document.getElementById('manualDialog').open);

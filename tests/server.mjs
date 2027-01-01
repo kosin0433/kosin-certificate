@@ -11,7 +11,7 @@ export function serve() {
     try {
       let b = await readFile(join(ROOT, p));
       if (p === '/js/config.js') b = b.toString().replace(/clientId: '[^']*'/, `clientId: '${s.clientId || ''}'`).replace("['https://kosin.org'", "['http://127.0.0.1:' + location.port, 'https://kosin.org'");
-      r.writeHead(200, { 'Content-Type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b);
+      r.writeHead(200, { 'Content-Type': TYPES[extname(p)] || 'application/octet-stream', 'Access-Control-Allow-Origin': '*' }); r.end(b);
     } catch { r.writeHead(404); r.end(); }
   });
   return new Promise((ok) => s.listen(0, () => ok(s)));

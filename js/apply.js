@@ -73,74 +73,12 @@ export function guess(raw) {
     rrn: a.rrn || (six ? six[1] + (six[4] || '') : ''), methods: a.method ? a.methods : methodsIn(t) };
 }
 
-/**
- * 북마크 안에서 도는 함수. 글을 연 화면이면 그 글 하나를, 목록 화면이면 그 쪽부터 다섯 쪽까지의 글을 읽어 한 쪽씩 보냅니다.
- * 읽기만 하며, 로그인한 사람이 볼 수 있는 글만 읽힙니다. 글자로 바꿔 북마크에 넣으므로 이 함수 밖의 것을 쓰면 안 됩니다.
- */
-/* eslint-disable */
-function collect(O, U) {
-  const w = window.open(U + '#receive-' + Date.now(), 'kosinCert');
-  const text = (n) => {
-    if (n.nodeType === 3) return n.data.replace(/\s+/g, ' ');
-    if (n.nodeType !== 1 || /^(SCRIPT|STYLE|BUTTON|SELECT|TEXTAREA)$/.test(n.tagName)) return '';
-    if (n.tagName === 'BR') return '\n';
-    const t = [...n.childNodes].map(text).join('');
-    if (/^(TD|TH|DT)$/.test(n.tagName)) return (t.length < 200 ? t.replace(/\s+/g, ' ').trim() : t) + '\t';
-    return /^(TR|P|DIV|LI|DD|TABLE|H[1-6])$/.test(n.tagName) ? t + '\n' : t;
-  };
-  const read = (d) => {
-    const all = [...d.querySelectorAll('.et_vars,.extraVars,.xe_content,.document_content,.read_body')].filter((e) => !e.closest('.fdb_lst,.feedback,.comment,#comment,[class*=comment_]'));
-    return all.filter((e) => !all.some((o) => o !== e && o.contains(e))).map(text).join('\n').replace(/[ \t]*\n\s*/g, '\n').trim();
-  };
-  const srl = (h) => { const u = new URL(h, location.href); return u.origin === location.origin ? u.searchParams.get('document_srl') || (u.pathname.match(/\/(\d+)\/?$/) || [])[1] : 0; };
-  const mid = new URL(location.href).searchParams.get('mid') || location.pathname.split('/')[1];
-  const link = (n) => location.origin + '/' + mid + '/' + n;
-  const here = srl(location.href);
-  const work = async () => {
-    const sel = String(getSelection());
-    const single = () => ({ type: 'kosin-apply', text: (sel.length > 20 ? sel : read(document) || document.body.innerText).slice(0, 20000), url: here ? link(here) : location.origin + location.pathname });
-    if (here || sel.length > 20) return send(single());
-    const seen = new Set(); let d = document;
-    const rows = () => {
-      const out = new Map();
-      for (const a of d.querySelectorAll('.bd_lst a[href], .board_list a[href], .bd a[href], table a[href]')) {
-        const n = srl(a.getAttribute('href')); const r = a.closest('tr,li'); const t = a.textContent.trim();
-        if (!n || !r || r.matches('.notice') || /#/.test(a.getAttribute('href')) || !t || seen.has(n)) continue;
-        seen.add(n);
-        out.set(n, { url: link(n), title: t, when: (r.querySelector('.time,.date,.regdate') || { textContent: '' }).textContent.trim(), replied: !!r.querySelector('.replyNum,.replyAndTrackback,.cmt,.comment') });
-      }
-      return [...out.values()];
-    };
-    const get = async (u) => { const q = await fetch(u, { credentials: 'same-origin' }); if (!q.ok) throw 0; return new DOMParser().parseFromString(await q.text(), 'text/html'); };
-    const first = Number(new URL(location.href).searchParams.get('page')) || 1;
-    let list = rows();
-    if (!list.length) return send(single());
-    for (let p = first; list.length; p += 1) {
-      const todo = [...list]; let failed = 0;
-      const one = async () => { for (let x; (x = todo.shift());) try { x.text = read(await get(x.url)); if (!x.text) throw 0; } catch (e) { x.text = ''; failed += 1; } };
-      await Promise.all([one(), one(), one(), one()]);
-      const items = list.filter((x) => x.text); list = [];
-      if (p - first < 4) { // 다음 쪽. 마지막 쪽을 지나면 새 글이 없어 멈춤
-        const a = [...d.querySelectorAll('a[href*="page="]')].map((x) => new URL(x.getAttribute('href'), location.href)).find((u) => u.origin === location.origin && u.searchParams.get('page') === String(p + 1) && !u.searchParams.get('document_srl'));
-        const u = a || new URL(location.href); u.searchParams.set('page', p + 1); u.hash = '';
-        try { d = await get(u.href); list = rows(); } catch (e) { list = []; }
-      }
-      send({ type: 'kosin-list', start: p === first, more: list.length > 0, failed, items });
-    }
-  };
-  const box = []; let ready = false;
-  const send = (m) => { if (ready) w.postMessage(m, O); else box.push(m); };
-  addEventListener('message', function h(e) {
-    if (e.origin !== O || e.source !== w || e.data !== 'kosin-ready') return;
-    removeEventListener('message', h); ready = true;
-    box.splice(0).forEach(send);
-  });
-  work();
-}
-/* eslint-enable */
+/** 북마크에는 창을 열고 js/collect.js 를 부르는 일만 담습니다. 창은 누른 순간에 열어야 막히지 않으므로 먼저 엽니다. */
 export function bookmarklet(appUrl) {
-  const code = collect.toString().replace(/\n\s*/g, '\n');
-  return `javascript:${encodeURIComponent(`(${code})(${JSON.stringify(new URL(appUrl).origin)},${JSON.stringify(appUrl)})`)}`;
+  const code = `(()=>{const o=${JSON.stringify(new URL(appUrl).origin)},w=window.open(${JSON.stringify(appUrl)}+'#receive-'+Date.now(),'kosinCert');`
+    + `const r=new Promise(k=>addEventListener('message',e=>{if(e.origin===o&&e.source===w&&e.data==='kosin-ready')k()}));`
+    + `import(${JSON.stringify(new URL('js/collect.js', appUrl).href)}).then(m=>m.collect(w,o,r)).catch(()=>alert('증명서 프로그램을 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.'))})()`;
+  return `javascript:${encodeURIComponent(code)}`;
 }
 
 /** 내용은 주소(URL)에 싣지 않고 창 사이로만 받습니다. 보낸 곳이 등록된 홈페이지일 때만 씁니다. */
@@ -154,7 +92,7 @@ export function listen(onApply, onList) {
     if (!CONFIG.boardOrigins.includes(e.origin) || e.source !== window.opener) return;
     if (e.data?.type === 'kosin-list' && Array.isArray(e.data.items)) {
       const s = (v, n) => String(v || '').slice(0, n);
-      onList(e.data.items.slice(0, 100).map((x) => ({ kind: '게시판', text: hideRrn(s(x?.text, 20000)), source: s(x?.url, 300), title: s(x?.title, 100), when: s(x?.when, 40), replied: Boolean(x?.replied) })).filter((x) => x.text && CONFIG.boardOrigins.some((o) => x.source.startsWith(`${o}/`))), { failed: Number(e.data.failed) || 0, start: e.data.start !== false, more: Boolean(e.data.more) });
+      onList(e.data.items.slice(0, 100).map((x) => ({ kind: '게시판', text: hideRrn(s(x?.text, 20000)), source: s(x?.url, 300), title: s(x?.title, 100), no: s(x?.no, 7).replace(/\D/g, ''), when: s(x?.when, 40), replied: Boolean(x?.replied) })).filter((x) => x.text && CONFIG.boardOrigins.some((o) => x.source.startsWith(`${o}/`))), { failed: Number(e.data.failed) || 0, start: e.data.start !== false, more: Boolean(e.data.more) });
       return;
     }
     if (e.data?.type !== 'kosin-apply' || typeof e.data.text !== 'string') return;
