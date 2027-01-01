@@ -1,4 +1,4 @@
-import { TYPES, CERTS, MAX_CAREER, fieldsFor, prepare, missing, maskRrn, rrnHead, fullRrn, churchFull, presbyteryFull } from './certs.js';
+import { TYPES, CERTS, MAX_CAREER, fieldsFor, prepare, missing, maskRrn, rrnHead, fullRrn, churchFull, presbyteryFull, DENOM, withoutDenom, printedChurch } from './certs.js';
 import { preview, makePdf, readAsset } from './render.js';
 import * as G from './google.js';
 import { Ledger, DEFAULTS, TakenError, pad, parseNumber } from './ledger.js';
@@ -64,9 +64,36 @@ function field(f) {
     input.inputMode = 'numeric'; input.placeholder = '8001011';
     input.oninput = () => { input.value = rrnHead(input.value); S.form.rrn = input.value; later(); };
   }
-  if (f.key === 'church') input.oninput = (e) => { set(e); showHits(); };
+  if (f.key === 'church') return churchField(f, input);
   return el('label', { className: /addr|Addr|fact/.test(f.key) ? 'wide' : '' }, f.label, input);
 }
+/** 주소록에서 찾는 이름과 증명서에 찍을 이름을 따로 둡니다. 찍을 이름은 고치기 전까지 찾는 이름을 따라갑니다. */
+function churchField(f, input) {
+  const form = S.form;
+  const print = el('input', { name: 'churchPrint', autocomplete: 'off' });
+  const denom = el('input', { type: 'checkbox', id: 'denom' });
+  const sync = () => {
+    if (document.activeElement !== print) print.value = printedChurch(form);
+    print.placeholder = printedChurch(form);
+    denom.checked = printedChurch(form) ? printedChurch(form).startsWith(DENOM) : !form.noDenom;
+  };
+  input.oninput = () => { form.church = input.value; sync(); showHits(); later(); };
+  print.oninput = () => { form.churchPrint = print.value; sync(); later(); };
+  print.onblur = sync;
+  denom.onchange = () => {
+    form.noDenom = !denom.checked;
+    if (form.churchPrint?.trim()) form.churchPrint = `${denom.checked ? `${DENOM} ` : ''}${withoutDenom(form.churchPrint)}`;
+    sync(); later();
+  };
+  sync();
+  const out = document.createDocumentFragment();
+  out.append(el('label', {}, '교회명 (주소록에서 찾기)', input),
+    el('div', { className: 'wide' }, el('label', {}, '증명서에 찍을 교회 이름 (고칠 수 있습니다)', print),
+      el('label', { className: 'check' }, denom, ' 앞에 「대한예수교장로회」 붙이기')));
+  return out;
+}
+/** 증명서 이름이 주소록에서 찾은 이름과 다르면 발급대장 비고에 남깁니다. */
+const differs = (f) => Boolean(f.church?.trim()) && withoutDenom(churchFull(f.church)) !== withoutDenom(printedChurch(f));
 function careerField() {
   const box = el('div', { className: 'wide' }, el('label', { textContent: '경력 (시작 / 끝 / 교회와 직위)' }));
   S.form.career.forEach((c, i) => {
@@ -106,7 +133,7 @@ function showHits() {
     if (b.pastor && !people.some((p) => p.name === b.pastor)) people.unshift({ name: b.pastor, role: '담임목사', addr: '' });
     if (!people.length) people.push({ name: '', role: '', addr: '' });
     for (const p of people) {
-      buttons.push(el('button', { type: 'button', className: 'hit', textContent: `${presbyteryFull(b.presbytery)} ${churchFull(b.name).replace('대한예수교장로회 ', '')} · ${p.name || '(담임 없음)'} ${p.role} · ${b.addr}`, onclick: () => {
+      buttons.push(el('button', { type: 'button', className: 'hit', textContent: `${presbyteryFull(b.presbytery)} ${withoutDenom(churchFull(b.name))} · ${p.name || '(담임 없음)'} ${p.role} · ${b.addr}`, onclick: () => {
         Object.assign(f, { church: b.name, presbytery: b.presbytery, churchAddr: b.addr, name: p.name, role: p.role || f.role, addr: p.addr });
         if (f.method === '팩스' && !f.dest) f.dest = b.fax;
         if (f.method === '우편' && !f.dest) f.dest = `(${b.zip}) ${b.addr}`;
@@ -176,7 +203,7 @@ function readFull() {
   S.form.rrn = rrnHead(v);
   return v;
 }
-const baseName = (type, form, number) => [number || '초안', churchFull(form.church).replace('대한예수교장로회 ', '') || form.name, CERTS[type].file].filter(Boolean).join('_').replace(/[\\/:*?"<>|]/g, '');
+const baseName = (type, form, number) => [number || '초안', withoutDenom(printedChurch(form)) || form.name, CERTS[type].file].filter(Boolean).join('_').replace(/[\\/:*?"<>|]/g, '');
 
 function save(bytes, name) {
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
@@ -211,7 +238,7 @@ async function startJobs() {
     const taken = numbers.filter((x) => used.has(parseNumber(x).n));
     if (taken.length) throw new Error(`${taken.join(', ')}호는 이미 쓴 번호입니다. 다른 번호를 적어 주세요.`);
   }
-  const who = `${churchFull(S.form.church).replace('대한예수교장로회 ', '')} ${S.form.name}`.trim();
+  const who = `${printedChurch(S.form)} ${S.form.name}`.trim();
 
   if (!window.confirm(`${who}\n${types.map((t, i) => `${numbers[i]}호 ${CERTS[t].file}`).join('\n')}\n\n${types.length}건을 승인하고 이 번호로 발급할까요?`)) return false;
   const form = { ...S.form, career: S.form.career.map((c) => ({ ...c })) };
@@ -227,9 +254,9 @@ async function issue(j) {
     // 글이 칸을 넘치면 번호를 받기 전에 멈춥니다.
     await makePdf(j.type, prepare(f), { ...j, number: '0000-0000' });
     const record = {
-      발급일: ymd(j.date), 종류: j.type, 교회명: churchFull(f.church).replace('대한예수교장로회 ', ''), 노회: presbyteryFull(f.presbytery || f.ordPresbytery), 성명: f.name,
+      발급일: ymd(j.date), 종류: j.type, 교회명: withoutDenom(printedChurch(f)), 노회: presbyteryFull(f.presbytery || f.ordPresbytery), 성명: f.name,
       '주민등록번호(가림)': hasRrn ? maskRrn(f.rrn) : '', 용도: f.purpose, 부수: f.copies, 받는방법: f.method, 받는곳: f.dest, 승인일시: stamp(), 승인자: G.currentAccount(),
-      신청글: f.source, 비고: j.rrnFull && hasRrn ? '전체 번호로 발급' : '', 처리ID: j.uid };
+      신청글: f.source, 비고: [j.rrnFull && hasRrn ? '전체 번호로 발급' : '', differs(f) ? `주소록 이름: ${withoutDenom(churchFull(f.church))}` : ''].filter(Boolean).join(' / '), 처리ID: j.uid };
     try { j.number = await S.ledger.claim(j.want?.year || j.date.getFullYear(), record, j.want?.n); } catch (e) {
       if (!(e instanceof TakenError)) throw e;
       j.want = null; // 확인한 뒤 그 사이에 다른 곳에서 쓴 경우
@@ -264,7 +291,7 @@ function drawResult() {
     el('strong', { textContent: '발급 결과' }),
     el('ul', {}, ...S.jobs.map((j) => el('li', {}, `${j.number ? `${j.number}호` : '번호 없음'} ${CERTS[j.type].file} `, ...(j.done ? [el('button', { type: 'button', textContent: 'PDF 받기', onclick: () => save(j.bytes, j.name) })] : ['(아직 끝나지 않음)'])))),
     el('div', { className: 'actions' },
-      ...(done.length ? [el('button', { type: 'button', className: 'primary', textContent: '이메일 보내기', onclick: () => openMail({ to: S.form.method === '이메일' ? S.form.dest : '', church: S.form.church, files: done.map((j) => ({ name: j.name, bytes: j.bytes, uid: j.uid, number: j.number, type: j.type, full: j.full })) }) }),
+      ...(done.length ? [el('button', { type: 'button', className: 'primary', textContent: '이메일 보내기', onclick: () => openMail({ to: S.form.method === '이메일' ? S.form.dest : '', church: printedChurch(S.form), files: done.map((j) => ({ name: j.name, bytes: j.bytes, uid: j.uid, number: j.number, type: j.type, full: j.full })) }) }),
         el('button', { type: 'button', textContent: '게시판 댓글 문구 복사', onclick: () => run('', async () => { await navigator.clipboard.writeText(text); return '댓글 문구를 복사했습니다.'; }) })] : [])));
 }
 function reset() {
@@ -278,7 +305,7 @@ function reset() {
 let mail = null;
 function openMail(m) {
   mail = m;
-  const fill = (s) => s.replaceAll('{교회명}', churchFull(m.church).replace('대한예수교장로회 ', '')).replaceAll('{종류}', m.files.map((f) => CERTS[f.type].file).join(', ')).replaceAll('{번호}', m.files.map((f) => `${f.number}호`).join(', '));
+  const fill = (s) => s.replaceAll('{교회명}', withoutDenom(m.church)).replaceAll('{종류}', m.files.map((f) => CERTS[f.type].file).join(', ')).replaceAll('{번호}', m.files.map((f) => `${f.number}호`).join(', '));
   $('mailTo').value = (m.to || '').trim(); $('mailSubject').value = fill(S.settings.메일제목).trim(); $('mailBody').value = fill(S.settings.메일본문);
   $('mailFiles').textContent = m.files.map((f) => f.name).join(', '); $('mailWarn').hidden = !m.files.some((f) => f.full); $('mailError').textContent = '';
   $('mailSend').disabled = false; labelSend(); $('mailDialog').showModal();

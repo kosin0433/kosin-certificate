@@ -115,6 +115,28 @@ test('증명서 번호를 직접 고치면 꼭 그 번호로 발급하고, 이�
   assert.deepEqual(errors, []); await ctx.close();
 });
 
+test('증명서에 찍을 교회 이름을 주소록과 다르게 고칠 수 있음', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page); await fill(page);
+  const sheet = (re) => page.waitForFunction((r) => new RegExp(r).test(document.querySelector('#sheet svg').textContent), re);
+  assert.equal(await page.inputValue('[name=churchPrint]'), '대한예수교장로회 시험교회');
+  await page.uncheck('#denom'); assert.equal(await page.inputValue('[name=churchPrint]'), '시험교회');
+  await page.waitForFunction(() => !document.querySelector('#sheet svg').textContent.includes('대한예수교장로회 시험'));
+  await page.fill('[name=churchPrint]', '새이름예배당'); await sheet('새이름예배당');
+  await page.click('#types >> text=재직'); // 칸을 다시 그려도 고친 이름이 남아야 함
+  assert.equal(await page.inputValue('[name=churchPrint]'), '새이름예배당');
+  await page.check('#denom'); assert.equal(await page.inputValue('[name=churchPrint]'), '대한예수교장로회 새이름예배당');
+  if (OUT) await page.screenshot({ path: `${OUT}/church.png` });
+  await page.uncheck('#denom');
+  await page.click('.hit >> nth=0'); // 주소록 줄을 다시 눌러도 그대로
+  assert.equal(await page.inputValue('[name=churchPrint]'), '새이름예배당');
+  await page.click('#approve'); await idle(page, /3건을 발급/);
+  assert.equal(g.ledger[1][3], '새이름예배당'); assert.equal(g.ledger[1][17], '주소록 이름: 시험교회');
+  await page.click('text=이메일 보내기'); assert.match(await page.inputValue('#mailSubject'), /새이름예배당 소속증명서/);
+  await page.click('text=닫기'); await page.click('#reset');
+  assert.equal(await page.inputValue('[name=churchPrint]'), ''); assert.ok(await page.isChecked('#denom'));
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
 test('PDF에 들어가는 글자가 빠지지 않음', async () => {
   const { ctx, page } = await open({ google: false });
   // 부분 글꼴의 글자 위치가 짝수로 맞아야 모든 글자가 나옵니다.
