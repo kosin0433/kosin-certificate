@@ -481,3 +481,19 @@ test('북마클릿은 등록된 홈페이지에서 온 내용만 받음', async 
   }
   await ctx.close();
 });
+
+test('기울어진 총회장 직인을 재서 바로 세우고, 늘 원본에서 다시 돌림', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page); await page.click('[data-tab=settings]');
+  const tilted = process.env.CERT_SEAL ? await readFile(process.env.CERT_SEAL) : Buffer.from(await page.evaluate(() => { // 왼쪽으로 2.6도 기운 네모 직인
+    const c = Object.assign(document.createElement('canvas'), { width: 280, height: 280 }); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 280, 280); x.translate(140, 140); x.rotate((-2.6 * Math.PI) / 180); x.strokeStyle = '#b23'; x.lineWidth = 8; x.strokeRect(-115, -115, 230, 230); x.strokeRect(-60, -60, 50, 90); return c.toDataURL().split(',')[1];
+  }), 'base64');
+  await page.setInputFiles('#fileSeal', { name: 's.png', mimeType: 'image/png', buffer: tilted }); await idle(page, /드라이브에 저장했습니다/);
+  const file = (role) => g.files.find((f) => f.appProperties?.kosinCert === role); const tilt = (data) => page.evaluate(async (b) => { const { measureTilt } = await import('./js/straighten.js'); return measureTilt(await createImageBitmap(new Blob([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))]))); }, data.toString('base64'));
+  await page.click('#sealTurn'); await page.waitForSelector('#turnDialog[open]'); const deg = Number(await page.inputValue('#turnDeg')); if (OUT) { console.log('각도', deg); await page.screenshot({ path: `${OUT}/turn.png` }); }
+  assert.ok(Math.abs(deg - 2.6) < 0.4, `각도 ${deg}`); await page.click('#turnSave'); await idle(page, /바로잡은 직인을 저장/);
+  assert.ok(Math.abs(await tilt(file('seal').data)) < 0.4); assert.ok(file('sealRaw').data.equals(tilted)); if (OUT) await writeFile(`${OUT}/turned.png`, file('seal').data);
+  await page.reload(); await page.click('#login'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor); // 새 창에서도 원본을 찾아 다시 고칠 수 있음
+  await page.click('[data-tab=settings]'); await page.click('#sealTurn'); await page.waitForSelector('#turnDialog[open]'); assert.equal(Number(await page.inputValue('#turnDeg')), deg);
+  await page.click('#turnMore'); assert.match(await page.textContent('#turnText'), /오른쪽으로/); await page.click('#turnZero'); await page.click('#turnSave'); await idle(page, /저장했습니다/); assert.ok(file('seal').data.equals(tilted));
+  assert.deepEqual(errors, []); await ctx.close();
+});

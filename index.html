@@ -75,7 +75,7 @@
   <section><h2>2. 자료 넣기</h2>
     <p class="hint">로그인한 상태에서 넣으면 구글 드라이브에 저장되어 다음부터 다시 넣지 않아도 됩니다.</p>
     <label>레터지 (PNG, JPG 권장) <input type="file" id="fileLetterhead" accept=".png,.jpg,.jpeg,.pdf"></label><p id="stateLetterhead" class="hint"></p>
-    <label>총회장 직인 그림 (PNG, JPG) <input type="file" id="fileSeal" accept=".png,.jpg,.jpeg"></label><p id="stateSeal" class="hint"></p>
+    <label>총회장 직인 그림 (PNG, JPG) <input type="file" id="fileSeal" accept=".png,.jpg,.jpeg"></label><p id="stateSeal" class="hint"></p><button type="button" id="sealTurn" hidden>직인 기울기 바로잡기</button>
     <label>주소록 (웹교회관리에서 받은 파일) <input type="file" id="fileAddress" accept=".xls,.xlsx,.csv"></label><p id="stateAddress" class="hint"></p>
     <label>교회 직인 모음 (교회직인.json) <input type="file" id="fileSeals" accept=".json"></label><p id="stateSeals" class="hint"></p>
   </section>
@@ -102,6 +102,17 @@
     <p class="hint">칸 번호는 왼쪽 위가 1번이고 오른쪽으로 갑니다. 쓰던 라벨 용지를 이어 쓸 때 바꾸세요. 인쇄 배율은 100%로 두세요.</p>
     <p id="labelError" class="warn" role="alert"></p>
     <div class="actions"><button type="button" id="labelPrint" class="primary">라벨 인쇄하기</button><button type="button" id="labelExcel">우체국용 엑셀 받기</button><button type="button" id="labelCopy">주소 복사</button><button value="cancel">닫기</button></div>
+  </form>
+</dialog>
+<dialog id="turnDialog">
+  <form method="dialog">
+    <h2>총회장 직인 기울기 바로잡기</h2>
+    <p class="hint">직인의 변이 가는 선과 나란해지게 맞추세요. 돌리기만 하고 모양과 크기는 그대로입니다.</p>
+    <div id="turnView"><img id="turnImage" alt="총회장 직인"></div>
+    <label>돌리는 각도 <output id="turnText"></output><input type="range" id="turnDeg" min="-10" max="10" step="0.1"></label>
+    <div class="actions"><button type="button" id="turnLess">왼쪽으로 조금</button><button type="button" id="turnMore">오른쪽으로 조금</button><button type="button" id="turnAuto">저절로 맞추기</button><button type="button" id="turnZero">처음 그림대로</button></div>
+    <p id="turnError" class="warn" role="alert"></p>
+    <div class="actions"><button type="button" id="turnSave" class="primary">이대로 저장</button><button value="cancel">닫기</button></div>
   </form>
 </dialog>
 <dialog id="manualDialog">

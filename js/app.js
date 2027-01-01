@@ -4,6 +4,7 @@ import * as G from './google.js';
 import { Ledger, DEFAULTS, TakenError, pad, parseNumber } from './ledger.js';
 import { parseApplication, hideRrn, bookmarklet, listen } from './apply.js';
 import { guess } from './guess.js';
+import { measureTilt, rotate } from './straighten.js';
 import { parseAddressBook, search } from './address.js';
 import { METHODS, PAPER, onPaper, asPdf, blankPost, splitZip, destText, methodsOf, emailOf, postOf, remaining, sentChange, LABELS, perPage, labelPages, place, addressSheet } from './delivery.js';
 import * as Vault from './vault.js';
@@ -812,8 +813,30 @@ async function pickAsset(role, file) {
   const a = await readAsset(file);
   if (role === 'seal' && a.mime === 'application/pdf') throw new Error('직인은 PNG나 JPG 그림으로 넣어 주세요.');
   if (G.signedIn()) await G.saveAsset(role, `${ASSETS[role][1]}(웹)`, new Blob([a.bytes], { type: a.mime }));
+  if (role === 'seal') { S.sealRaw = null; if (G.signedIn()) await G.saveAsset('sealRaw', '총회장 직인 원본(웹)', new Blob([a.bytes], { type: a.mime })); } // 새 직인이면 돌리기 전 그림도 새것으로
   S.images[role] = a; drawState(); draw();
   return G.signedIn() ? '드라이브에 저장했습니다.' : '이 창을 닫을 때까지만 씁니다. 로그인하고 넣으면 저장됩니다.';
+}
+/** 총회장 직인 바로 세우기. 늘 처음 넣은 그림에서 돌리므로 여러 번 고쳐도 흐려지지 않습니다. */
+let turning = null;
+const drawTurn = () => { const d = Number($('turnDeg').value); $('turnImage').style.transform = `rotate(${d}deg)`; $('turnText').textContent = d ? `${d > 0 ? '오른쪽' : '왼쪽'}으로 ${Math.abs(d).toFixed(1)}도` : '돌리지 않음'; };
+const setTurn = (d) => { $('turnDeg').value = d; drawTurn(); };
+const openTurn = () => run('직인 그림을 가져오는 중입니다.', async () => {
+  if (!S.sealRaw && G.signedIn()) { const f = await G.findByRole('sealRaw'); if (f) S.sealRaw = await readAsset(await G.download(f.id)); }
+  const raw = S.sealRaw || S.images.seal; const blob = new Blob([raw.bytes], { type: raw.mime });
+  turning = { raw, bitmap: await createImageBitmap(blob) };
+  const url = URL.createObjectURL(blob); $('turnImage').onload = () => URL.revokeObjectURL(url); $('turnImage').src = url;
+  $('turnError').textContent = ''; setTurn(measureTilt(turning.bitmap)); $('turnDialog').showModal();
+  return '';
+});
+async function saveTurn() {
+  const { raw, bitmap } = turning; const d = Number($('turnDeg').value); $('turnSave').disabled = true;
+  try {
+    const a = d ? await rotate(bitmap, d) : raw;
+    if (G.signedIn()) { if (!await G.findByRole('sealRaw')) await G.saveAsset('sealRaw', '총회장 직인 원본(웹)', new Blob([raw.bytes], { type: raw.mime })); await G.saveAsset('seal', '총회장 직인(웹)', new Blob([a.bytes], { type: a.mime })); }
+    S.sealRaw = raw; S.images.seal = a; drawState(); draw(); $('turnDialog').close();
+    notice(G.signedIn() ? '바로잡은 직인을 저장했습니다. 앞으로 만드는 증명서에 쓰입니다.' : '이 창을 닫을 때까지만 씁니다. 로그인하고 저장하면 계속 쓰입니다.');
+  } catch (e) { $('turnError').textContent = `저장하지 못했습니다. ${e.message}`; } finally { $('turnSave').disabled = false; }
 }
 async function pickAddress(file) {
   const book = await parseAddressBook(file);
@@ -833,6 +856,7 @@ function drawState() {
   $('ledgerState').textContent = !G.configured() ? '아직 구글 연결 값이 없습니다. 지금은 미리보기와 초안 PDF만 됩니다.' : !G.signedIn() ? '구글 로그인을 해 주세요.' : S.ledger ? '발급대장이 연결되어 있습니다.' : `${G.currentAccount()} 계정에 발급대장이 없습니다. 총회 업무용 계정이 맞으면 새로 만들어 주세요.`;
   $('ledgerCreate').hidden = !G.signedIn() || Boolean(S.ledger);
   for (const [r, [id]] of Object.entries(ASSETS)) $(`state${id}`).textContent = S.images[r] ? '들어 있습니다.' : '아직 없습니다.';
+  $('sealTurn').hidden = !S.images.seal;
   $('stateAddress').textContent = S.book.length ? `교회 ${S.book.length}곳 (${S.bookName || ''})` : '아직 없습니다.';
   $('ledgerLink').hidden = !S.ledger; if (S.ledger) $('ledgerLink').href = S.ledger.url;
 }
@@ -904,6 +928,8 @@ $('saveSettings').onclick = () => run('저장하는 중입니다.', async () => 
   return S.ledger ? '저장했습니다.' : '이 창에서만 씁니다. 발급대장을 만들면 저장됩니다.';
 });
 for (const [role, [id]] of Object.entries(ASSETS)) $(`file${id}`).onchange = (e) => e.target.files[0] && run('파일을 읽는 중입니다.', () => pickAsset(role, e.target.files[0]));
+$('sealTurn').onclick = openTurn; $('turnSave').onclick = saveTurn; $('turnDeg').oninput = drawTurn;
+$('turnLess').onclick = () => setTurn(Number($('turnDeg').value) - 0.1); $('turnMore').onclick = () => setTurn(Number($('turnDeg').value) + 0.1); $('turnZero').onclick = () => setTurn(0); $('turnAuto').onclick = () => { const d = measureTilt(turning.bitmap); setTurn(d); $('turnError').textContent = d ? '' : '기울기를 재지 못했거나 이미 바릅니다. 손으로 맞춰 주세요.'; };
 $('fileSeals').onchange = (e) => e.target.files[0] && run('교회 직인을 읽는 중입니다.', () => pickSeals(e.target.files[0]));
 $('fileAddress').onchange = (e) => e.target.files[0] && run('주소록을 읽는 중입니다.', () => pickAddress(e.target.files[0]));
 $('mailTo').oninput = labelSend; $('mailSend').onclick = send;
