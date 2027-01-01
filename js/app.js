@@ -689,34 +689,42 @@ async function loadInbox() {
 }
 const when = (v) => (/^\d{4}-\d\d-\d\dT/.test(v) && !Number.isNaN(Date.parse(v)) ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' }).format(new Date(v)) : v);
 function drawInbox() {
-  const all = [...Inbox.manualList(), ...Inbox.boardList()].map((x) => ({ ...x, a: parseApplication(x.text), done: S.rows.filter((r) => r.신청글 === x.source && !['취소', '작성중'].includes(r.상태)).map((r) => r.발급번호) }));
+  const bin = $('inboxTrash').checked; const gone = Inbox.goneCount();
+  $('inboxTrashText').textContent = `휴지통 보기${Inbox.trashList().length ? ` (${Inbox.trashList().length})` : ''}`;
+  $('inboxForget').hidden = !bin || !gone; $('inboxForget').textContent = `완전히 지운 글 ${gone}건 다시 불러올 수 있게 하기`;
+  const all = (bin ? Inbox.trashList() : [...Inbox.manualList(), ...Inbox.boardList()]).map((x) => ({ ...x, a: parseApplication(x.text), done: S.rows.filter((r) => r.신청글 === x.source && !['취소', '작성중'].includes(r.상태)).map((r) => r.발급번호) }));
   const list = all.filter((x) => !$('inboxNew').checked || !x.done.length);
   S.shownInbox = list.map((x) => x.source); S.picked = new Set(S.shownInbox.filter((k) => S.picked.has(k))); // 보이지 않는 것은 지워지지 않게
-  $('inboxHint').textContent = ['kosin.org의 증명서신청 목록에서 북마크를 누르면 제목이 들어옵니다. 읽을 글을 체크해 읽어 오세요. 한 번에 10건까지 하나씩 천천히 읽습니다.',
+  $('inboxHint').textContent = bin ? `지운 신청 ${all.length}건 가운데 ${list.length}건을 보여 줍니다.\n되돌리면 신청함으로 돌아갑니다. 완전히 지우면 되돌릴 수 없습니다.` : ['kosin.org의 증명서신청 목록에서 북마크를 누르면 제목이 들어옵니다. 읽을 글을 체크해 읽어 오세요. 한 번에 10건까지 하나씩 천천히 읽습니다.',
     all.length ? `신청 ${all.length}건 가운데 ${list.length}건을 보여 줍니다.` : '아직 불러온 신청이 없습니다.'].join('\n');
   const b = (t, f) => el('button', { type: 'button', textContent: t, onclick: f });
   $('inboxRows').replaceChildren(...list.map((x) => el('tr', {},
     ...[when(x.when).replace(/^(\d{4})-(\d\d)-(\d\d)/, '$1.$2.$3') + (x.manual ? ' 넣음' : ''), x.by ? `${x.kind} (${x.by})` : x.no ? `${x.kind} ${x.no}번` : x.kind, x.a.to || x.title || '', x.a.church || '', x.a.name || '', x.a.types.join(', '), x.a.methods.join(', '),
-      !x.text ? `읽기 전${x.replied ? ' (댓글 있음)' : ''}` : x.done.length ? '발급 완료' : '새 신청'].map((v, i) => {
+      bin ? `${when(x.trashed).slice(5).replace('-', '.')} 지움` : !x.text ? `읽기 전${x.replied ? ' (댓글 있음)' : ''}` : x.done.length ? '발급 완료' : '새 신청'].map((v, i) => {
       const td = el('td', { textContent: v }); td.dataset.name = ['받은 때', '어디서', '신청인', '교회', '성명', '증명서', '받는 방법', '상태'][i];
       if (i === 7 && x.done.length) { td.title = `${x.done.join(', ')}호`; td.className = 'done'; }
       if (i === 0) { const c = el('input', { type: 'checkbox', checked: S.picked.has(x.source), onchange: () => { if (c.checked) S.picked.add(x.source); else S.picked.delete(x.source); syncPicked(); } }); c.setAttribute('aria-label', `${x.a.church || ''} ${x.a.name || ''} 신청 고르기`); td.prepend(c); }
       return td;
     }),
-    el('td', {}, x.text ? b('이 신청으로 만들기', () => fillFrom(x.text, x.source)) : b('글 읽어 오기', () => readPosts([x.source])), ...(x.manual ? [b('고치기', () => openManual(x))] : []), b('지우기', () => removeInbox([x.source], [x.a.church, x.a.name].filter(Boolean).join(' ')))))));
+    bin ? el('td', {}, b('되돌리기', () => restoreInbox([x.source])), b('완전히 지우기', () => purgeInbox([x.source], [x.a.church, x.a.name].filter(Boolean).join(' ')))) : el('td', {}, x.text ? b('이 신청으로 만들기', () => fillFrom(x.text, x.source)) : b('글 읽어 오기', () => readPosts([x.source])), ...(x.manual ? [b('고치기', () => openManual(x))] : []), b('지우기', () => removeInbox([x.source], [x.a.church, x.a.name].filter(Boolean).join(' ')))))));
   syncPicked();
 }
 const pickedUnread = () => Inbox.boardList().filter((x) => !x.text && S.picked.has(x.source)).map((x) => x.source);
 function syncPicked() {
   const n = S.picked.size; const total = S.shownInbox.length; const unread = pickedUnread().length;
   $('inboxRead').disabled = !unread || Boolean(S.reading); $('inboxRead').textContent = S.reading ? '읽는 중입니다' : unread ? `고른 글 ${Math.min(unread, READ_MOST)}건 읽어 오기` : '고른 글 읽어 오기';
-  $('inboxDelete').disabled = !n; $('inboxDelete').textContent = n ? `고른 신청 ${n}건 지우기` : '고른 신청 지우기';
+  const bin = $('inboxTrash').checked; $('inboxRead').hidden = bin; $('inboxRestore').hidden = !bin; $('inboxRestore').disabled = !n; $('inboxRestore').textContent = n ? `고른 신청 ${n}건 되돌리기` : '고른 신청 되돌리기';
+  $('inboxDelete').disabled = !n; $('inboxDelete').textContent = `고른 신청 ${n ? `${n}건 ` : ''}${bin ? '완전히 지우기' : '지우기'}`;
   $('inboxPick').checked = Boolean(n) && n === total; $('inboxPick').indeterminate = n > 0 && n < total; $('inboxPick').disabled = !total;
 }
 function removeInbox(sources, who = '') {
   if (!G.signedIn()) { notice('먼저 구글 로그인을 해 주세요. 지운 것을 드라이브에 적어 두어야 다시 들어오지 않습니다.', true); return; }
-  if (!sources.length || !window.confirm(`${who ? `${who} 신청을` : `고른 신청 ${sources.length}건을`} 신청함에서 지울까요?\n\n되돌릴 수 없고, 게시판에서 다시 불러와도 들어오지 않습니다. 홈페이지의 글과 발급대장은 그대로 남습니다.`)) return;
-  run('지우는 중입니다.', async () => { try { await Inbox.remove(sources); } finally { drawInbox(); } return `신청 ${sources.length}건을 신청함에서 지웠습니다.`; });
+  if (sources.length) run('휴지통으로 옮기는 중입니다.', async () => { try { await Inbox.remove(sources); } finally { drawInbox(); } return `${who ? `${who} 신청을` : `신청 ${sources.length}건을`} 휴지통으로 옮겼습니다. 「휴지통 보기」에서 되돌릴 수 있습니다.`; });
+}
+const restoreInbox = (sources) => sources.length && run('되돌리는 중입니다.', async () => { try { await Inbox.restore(sources); } finally { drawInbox(); } return `신청 ${sources.length}건을 신청함으로 되돌렸습니다.`; });
+function purgeInbox(sources, who = '') {
+  if (!sources.length || !window.confirm(`${who ? `${who} 신청을` : `고른 신청 ${sources.length}건을`} 완전히 지울까요?\n\n되돌릴 수 없습니다. 홈페이지의 글과 발급대장은 그대로 남습니다.`)) return;
+  run('지우는 중입니다.', async () => { try { await Inbox.purge(sources); } finally { drawInbox(); } return `신청 ${sources.length}건을 완전히 지웠습니다.`; });
 }
 // ---- 전화, 카톡, 메모로 받은 신청 직접 넣기. [칸, 이름, 저장할 때 쓰는 이름(신청 글을 읽는 것과 같은 이름)]
 const MANUAL = [['church', '교회', '교회명'], ['presbytery', '노회', '노회명'], ['name', '성명 (증명서에 들어갈 분)', '대표자성명'], ['role', '직위', '직위'], ['rrn', '생년월일 6자리 (뒷자리 첫 숫자까지 적어도 됩니다)', '주민등록번호'], ['purpose', '용도', '용도'],
@@ -766,9 +774,9 @@ async function saveManual() {
   } catch (e) { $('manualError').textContent = `저장하지 못했습니다. ${e.message}`; } finally { $('manualSave').disabled = false; }
 }
 /** 게시판 목록에서는 제목만 옵니다. 홈페이지가 막지 않도록 내용은 고른 글만 읽습니다. */
-const saveBoard = async () => { if (G.signedIn()) try { await Inbox.syncBoard(); } catch (e) { notice(`드라이브에 저장하지 못했습니다. 「새로 불러오기」를 눌러 주세요. ${e.message}`, true); } drawInbox(); };
+const saveBoard = async () => { if (G.signedIn()) try { await Inbox.syncBoard(); } catch (e) { notice(`드라이브에 저장하지 못했습니다. 「화면 새로 고침」을 눌러 주세요. ${e.message}`, true); } drawInbox(); };
 async function receiveList(items, { old, open, ask }) {
-  S.reader = { open, ask, urls: new Set(items.map((x) => x.source)) }; S.reading = null; showTab('inbox');
+  S.reader = { open, ask, urls: new Set(items.map((x) => x.source)) }; S.reading = null; $('inboxTrash').checked = false; showTab('inbox');
   await borrowed; if (G.signedIn()) await Inbox.syncBoard().catch(() => {}); // 드라이브의 신청함을 먼저 읽어야 이미 있거나 지운 글을 압니다
   const have = new Set(Inbox.boardList().map((x) => x.source)); Inbox.addBoard(items);
   const now = Inbox.boardList().filter((x) => S.reader.urls.has(x.source)); const fresh = now.filter((x) => !have.has(x.source)).length;
@@ -882,7 +890,9 @@ $('rrnFull').oninput = () => {
 $('certNo').oninput = later; $('draft').onclick = draftPdf; $('approve').onclick = approve; $('reset').onclick = reset;
 $('manualAdd').onclick = () => openManual(); $('manualSave').onclick = saveManual; $('manualRead').onclick = readManual;
 $('inboxReload').onclick = () => run('신청을 불러오는 중입니다.', loadInbox); $('inboxNew').onchange = drawInbox;
-$('inboxPick').onchange = (e) => { S.picked = new Set(e.target.checked ? S.shownInbox : []); drawInbox(); }; $('inboxRead').onclick = () => readPosts(pickedUnread()); $('inboxDelete').onclick = () => removeInbox([...S.picked]);
+$('inboxPick').onchange = (e) => { S.picked = new Set(e.target.checked ? S.shownInbox : []); drawInbox(); }; $('inboxRead').onclick = () => readPosts(pickedUnread()); $('inboxDelete').onclick = () => ($('inboxTrash').checked ? purgeInbox : removeInbox)([...S.picked]);
+$('inboxTrash').onchange = () => { S.picked.clear(); $('inboxNew').checked = false; drawInbox(); }; $('inboxRestore').onclick = () => restoreInbox([...S.picked]);
+$('inboxForget').onclick = () => run('', async () => { await Inbox.forgetGone(); drawInbox(); return '이제 게시판 목록에서 북마크를 누르면 지웠던 글도 다시 들어옵니다.'; });
 $('ledgerReload').onclick = () => run('', loadRows);
 $('ledgerLabels').onclick = () => run('', async () => { await loadRows(); openLabels(pendingLabels([...S.rows].reverse().filter((r) => ['발급', '일부 발송'].includes(r.상태) && remaining(r).includes('우편')))); });
  $('ledgerQuery').oninput = drawRows;

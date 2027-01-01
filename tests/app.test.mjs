@@ -299,7 +299,14 @@ test('게시판 목록에서 북마크를 누르면 신청 글이 모두 신청�
   // 골라서 한꺼번에 지우기: 보이는 것만 지워지고, 지운 글은 다시 들어오지 않음
   assert.ok(await two.isDisabled('#inboxDelete')); await two.check('#inboxPick'); assert.match(await two.textContent('#inboxDelete'), /4건/);
   await two.check('#inboxNew'); assert.match(await two.textContent('#inboxDelete'), /3건/); if (OUT) await two.screenshot({ path: `${OUT}/inbox-pick.png` });
-  await two.click('#inboxDelete'); await idle(two, /3건을 신청함에서 지웠/); await two.uncheck('#inboxNew'); assert.match(await two.textContent('#inboxRows'), /발급 완료/); assert.deepEqual(saved(), ['3']);
+  await two.click('#inboxDelete'); await idle(two, /3건을 휴지통으로 옮겼/); await two.uncheck('#inboxNew'); assert.match(await two.textContent('#inboxRows'), /발급 완료/); assert.deepEqual(saved(), ['3']);
+  // 휴지통: 되돌리기, 완전히 지우기
+  const bin = () => JSON.parse(g.files.find((f) => f.appProperties?.kosinCert === 'inbox-trash').data.toString()).map((x) => x.source.slice(-1));
+  assert.deepEqual(bin(), ['4', '2', '1']); assert.match(await two.textContent('#inboxTrashText'), /\(3\)/); await two.check('#inboxTrash'); assert.equal(await two.locator('#inboxRows tr').count(), 3); assert.ok(await two.isHidden('#inboxRead')); if (OUT) await two.screenshot({ path: `${OUT}/trash.png` });
+  await two.check('#inboxPick'); await two.click('#inboxRestore'); await idle(two, /3건을 신청함으로 되돌렸/); assert.deepEqual(bin(), []); assert.deepEqual(saved(), ['4', '3', '2', '1']);
+  await two.uncheck('#inboxTrash'); assert.equal(await two.locator('#inboxRows tr').count(), 4); assert.doesNotMatch(await two.textContent('#inboxRows'), /읽기 전/);
+  for (const k of [4, 2, 1]) { await two.click('#inboxRows tr:has-text("70' + k + '번") >> text=지우기'); await two.waitForFunction((n) => document.querySelectorAll('#inboxRows tr').length === n, { 4: 3, 2: 2, 1: 1 }[k]); await two.waitForFunction(() => !document.body.style.cursor); }
+  await two.check('#inboxTrash'); await two.click('#inboxRows tr:has-text("701번") >> text=완전히 지우기'); await idle(two, /완전히 지웠/); assert.deepEqual(bin(), ['2', '4']); assert.match(await two.textContent('#inboxForget'), /1건/); await two.click('#inboxForget'); await idle(two, /다시 들어옵니다/); assert.ok(await two.isHidden('#inboxForget')); await two.uncheck('#inboxTrash'); assert.deepEqual(saved(), ['3']);
   const three = await again([5, 4, 3], '제목 2건'); await three.waitForFunction(() => document.querySelectorAll('#inboxRows tr').length === 2); assert.deepEqual(saved(), ['5?', '3']); await three.click('#inboxRows >> text=글 읽어 오기'); await say(three, '글 1건을 읽었습니다'); assert.deepEqual(read, ['5']);
   const four = await again([5, 4, 3], '새로 올라온 글은 없습니다'); assert.deepEqual(read, []); assert.deepEqual(saved(), ['5', '3']);
   for (const w of [two, three, four, app]) await w.close();

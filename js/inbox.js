@@ -20,7 +20,7 @@ export const saveManual = (x) => changeManual((list) => (list.some((y) => y.sour
 // ---- 게시판에서 불러온 신청. 다시 불러와도 앞의 것은 남고, 같은 글은 새로 읽은 내용으로 바꿉니다.
 let board = []; // 드라이브에 저장된 것
 let waiting = []; // 아직 저장하지 않은 것
-let removed = new Set(); // 지운 글의 주소. 내용은 두지 않으며, 다시 불러와도 넣지 않습니다.
+let removed = new Set(); // 지운 글의 주소. 다시 불러와도 넣지 않습니다.
 let turn = Promise.resolve(); // 저장은 한 번에 하나씩
 const inTurn = (fn) => { const p = turn.then(fn); turn = p.catch(() => {}); return p; };
 const serial = (x) => Number(x.source.match(/(\d+)\D*$/)?.[1]) || 0;
@@ -31,24 +31,46 @@ const merge = (old, add) => { // 새로 온 것에 번호나 내용이 없으면
 };
 export const boardList = () => merge(board, waiting);
 export const addBoard = (items) => { waiting = merge(waiting, items); };
-const readBoard = async () => { removed = new Set(await readJson('inbox-hidden')); board = await readJson('inbox-board'); };
+const readBoard = async () => { const [gone, list, bin] = await Promise.all(['inbox-hidden', 'inbox-board', 'inbox-trash'].map(readJson)); removed = new Set(gone); board = list; trash = bin; };
+const saveBoard = async (next) => { await writeJson('inbox-board', '게시판 신청(웹).json', next); board = next; };
+const saveRemoved = async (next) => { await writeJson('inbox-hidden', '지운 게시판 신청(웹).json', [...next]); removed = next; };
+const saveTrash = async (next) => { await writeJson('inbox-trash', '신청함 휴지통(웹).json', next); trash = next; };
 /** 드라이브의 것을 다시 읽어 합칩니다. 저장하지 못하면 이 창에는 그대로 남습니다. */
 export const syncBoard = () => inTurn(async () => {
   await readBoard();
   const now = waiting; const next = merge(board, now);
-  if (now.length && JSON.stringify(next) !== JSON.stringify(board)) await writeJson('inbox-board', '게시판 신청(웹).json', next);
+  if (now.length && JSON.stringify(next) !== JSON.stringify(board)) await saveBoard(next);
   board = next; waiting = waiting.filter((x) => !now.includes(x));
 });
-/** 고른 신청을 신청함에서 지웁니다. 홈페이지의 글과 발급대장은 그대로입니다. */
+
+// ---- 휴지통. 지운 신청은 내용까지 여기에 두었다가 되돌리거나 완전히 지웁니다.
+let trash = [];
+export const trashList = () => trash;
+/** 내용 없이 주소만 남은, 완전히 지운 게시판 글의 수 */
+export const goneCount = () => [...removed].filter((u) => !trash.some((x) => x.source === u)).length;
+/** 고른 신청을 휴지통으로 옮깁니다. 홈페이지의 글과 발급대장은 그대로입니다. 도중에 끊겨도 잃지 않게 휴지통에 먼저 적습니다. */
 export const remove = (sources) => inTurn(async () => {
   const gone = new Set(sources);
-  if (manual.some((x) => gone.has(x.source))) await changeManual((list) => list.filter((x) => !gone.has(x.source)));
-  await readBoard();
-  const posts = [...board, ...waiting].filter((x) => gone.has(x.source)).map((x) => x.source);
+  await Promise.all([readBoard(), loadManual()]);
+  const posts = merge(board, waiting).filter((x) => gone.has(x.source)); const mine = manual.filter((x) => gone.has(x.source));
+  if (!posts.length && !mine.length) return;
+  const at = new Date().toISOString();
+  await saveTrash([...[...mine, ...posts].map((x) => ({ ...x, trashed: at })), ...trash.filter((x) => !gone.has(x.source))]);
+  if (mine.length) await changeManual((list) => list.filter((x) => !gone.has(x.source)));
   if (!posts.length) return;
-  const all = new Set([...removed, ...posts]);
-  await writeJson('inbox-hidden', '지운 게시판 신청(웹).json', [...all]); removed = all;
+  await saveRemoved(new Set([...removed, ...posts.map((x) => x.source)]));
   waiting = waiting.filter((x) => !gone.has(x.source));
-  const next = board.filter((x) => !gone.has(x.source));
-  await writeJson('inbox-board', '게시판 신청(웹).json', next); board = next;
+  await saveBoard(board.filter((x) => !gone.has(x.source)));
 });
+/** 휴지통에서 신청함으로 되돌립니다. 되돌릴 곳에 먼저 적고 휴지통에서 뺍니다. */
+export const restore = (sources) => inTurn(async () => {
+  const back = new Set(sources); await readBoard();
+  const items = trash.filter((x) => back.has(x.source)).map(({ trashed, ...x }) => x); const mine = items.filter((x) => x.manual); const posts = items.filter((x) => !x.manual);
+  if (mine.length) await changeManual((list) => [...mine.filter((x) => !list.some((y) => y.source === x.source)), ...list].sort((a, b) => (a.when < b.when ? 1 : -1)));
+  if (posts.length) { await saveRemoved(new Set([...removed].filter((u) => !back.has(u)))); await saveBoard(merge(posts, board)); }
+  await saveTrash(trash.filter((x) => !back.has(x.source)));
+});
+/** 휴지통에서 완전히 지웁니다. 게시판 글은 주소만 남겨 다시 들어오지 않게 합니다. */
+export const purge = (sources) => inTurn(async () => { const gone = new Set(sources); await readBoard(); await saveTrash(trash.filter((x) => !gone.has(x.source))); });
+/** 완전히 지운 게시판 글도 목록에서 다시 불러올 수 있게 합니다. */
+export const forgetGone = () => inTurn(async () => { await readBoard(); await saveRemoved(new Set([...removed].filter((u) => trash.some((x) => x.source === u)))); });
