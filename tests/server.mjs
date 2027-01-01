@@ -10,7 +10,7 @@ export function serve() {
     const p = normalize(decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
     try {
       let b = await readFile(join(ROOT, p));
-      if (p === '/js/config.js' && s.clientId) b = b.toString().replace("clientId: ''", `clientId: '${s.clientId}'`).replace("['https://kosin.org'", "['http://127.0.0.1:' + location.port, 'https://kosin.org'");
+      if (p === '/js/config.js') b = b.toString().replace(/clientId: '[^']*'/, `clientId: '${s.clientId || ''}'`).replace("['https://kosin.org'", "['http://127.0.0.1:' + location.port, 'https://kosin.org'");
       r.writeHead(200, { 'Content-Type': TYPES[extname(p)] || 'application/octet-stream' }); r.end(b);
     } catch { r.writeHead(404); r.end(); }
   });
