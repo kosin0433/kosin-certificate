@@ -200,6 +200,28 @@ test('우편과 이메일을 함께 고르면 같은 번호로 두 가지가 나
   assert.deepEqual(errors, []); await ctx.close();
 });
 
+test('직인증명서에 그 교회 직인이 저절로 들어가고, 교회를 바꾸면 앞 직인이 빠짐', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page);
+  const img = (await png(page, '#06c')).toString('base64'); const one = (tab, church, presbytery) => ({ tab, church: `대한예수교장로회 ${church}`, addr: '', pastor: '홍길동', presbytery, png: img });
+  const pack = { kind: 'kosin-church-seals', items: [one('시험', '시험교회', '가나노회'), one('겹침', '겹침교회', '다라노회'), one('겹침(마바)', '겹침교회', '마바노회'), ...Array.from({ length: 3 }, (_, i) => ({ ...one(`큰${i}`, `큰${i}교회`, '가나노회'), png: img + ' '.repeat(2000000) }))] };
+  await page.setInputFiles('#fileSeals', { name: '교회직인.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(pack)) }); await idle(page, /직인 6개/);
+  assert.equal(g.files.filter((f) => f.appProperties?.kosinCert === 'seal-part').length, 3);
+  await fill(page); await page.click('#types >> text=직인'); await page.click('#types >> text=소속'); await page.click('#types >> text=대표자');
+  const images = (n) => page.waitForFunction((c) => document.querySelectorAll('#sheet svg image').length === c, n);
+  await images(3); assert.match(await page.textContent('#sealNow'), /시험교회 \(가나노회/);
+  if (OUT) await page.screenshot({ path: `${OUT}/seal.png`, fullPage: true });
+  await page.fill('[name=church]', '겹침'); await images(2); assert.match(await page.textContent('#sealNow'), /아직 직인이 없습니다/);
+  await page.click('#approve'); await idle(page, /빠진 칸이 있습니다.*직인/); assert.equal(g.ledger.length, 1);
+  assert.equal(await page.locator('#sealHits .hit').count(), 2); // 노회가 달라 사람이 고름
+  await page.fill('[name=presbytery]', '마바'); await images(3); assert.match(await page.textContent('#sealNow'), /마바노회/);
+  await page.fill('[name=church]', '없는'); await images(2);
+  await page.setInputFiles('#fields input[type=file]', { name: 'c.png', mimeType: 'image/png', buffer: await png(page, '#080') }); await images(3);
+  await page.click('text=이 교회 직인으로 저장'); await idle(page, /저장했습니다/);
+  await page.fill('[name=church]', '겹침'); await images(3); await page.fill('[name=church]', '없는'); await page.waitForFunction(() => /직접 저장한 직인/.test(document.getElementById('sealNow').textContent));
+  await page.click('#approve'); await idle(page, /1건을 발급/); assert.equal(g.ledger[1][2], '직인');
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
 test('PDF에 들어가는 글자가 빠지지 않음', async () => {
   const { ctx, page } = await open({ google: false });
   // 부분 글꼴의 글자 위치가 짝수로 맞아야 모든 글자가 나옵니다.
