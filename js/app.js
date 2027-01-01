@@ -635,32 +635,36 @@ const mailRow = (r) => run('PDF를 가져오는 중입니다.', async () => {
 });
 
 // ---------------------------------------------------------------- 신청함
-Object.assign(S, { board: [], formItems: [], applyForm: null, formError: '' });
+S.board = [];
 async function loadInbox() {
   if (!G.signedIn()) { drawInbox(); return; }
   await loadRows(); await Inbox.loadHidden();
-  if (S.applyForm) S.formItems = await Inbox.responses(S.applyForm);
   drawInbox();
 }
 const when = (v) => (/^\d{4}-\d\d-\d\dT/.test(v) && !Number.isNaN(Date.parse(v)) ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' }).format(new Date(v)) : v);
 function drawInbox() {
-  const all = [...S.board, ...S.formItems].map((x) => {
-    const done = S.rows.filter((r) => r.신청글 === x.source && r.상태 !== '취소').map((r) => r.발급번호);
+  const all = S.board.map((x) => {
+    const done = S.rows.filter((r) => r.신청글 === x.source && !['취소', '작성중'].includes(r.상태)).map((r) => r.발급번호);
     return { ...x, a: parseApplication(x.text), done, hide: Inbox.isHidden(x.source) };
   });
-  const list = all.filter((x) => $('inboxAll').checked || (!x.done.length && !x.hide));
+  const list = all.filter((x) => $('inboxAll').checked || !x.hide);
   $('inboxHint').textContent = ['게시판 신청은 kosin.org의 증명서신청 목록에서 북마크를 누르면 여기로 들어옵니다.',
     all.length ? `신청 ${all.length}건 가운데 ${list.length}건을 보여 줍니다.` : '아직 불러온 신청이 없습니다.'].filter(Boolean).join('\n');
   const b = (t, f) => el('button', { type: 'button', textContent: t, onclick: f });
   $('inboxRows').replaceChildren(...list.map((x) => el('tr', { className: x.hide ? 'void' : '' },
-    ...[when(x.when), x.kind, x.a.to || x.title || '', x.a.church || '', x.a.name || '', x.a.types.join(', '), x.a.methods.join(', '),
-      x.done.length ? `발급 ${x.done.join(', ')}` : x.hide ? '숨김' : x.replied ? '댓글 있음' : '새 신청'].map((v) => el('td', { textContent: v })),
+    ...[when(x.when), x.a.to || x.title || '', x.a.church || '', x.a.name || '', x.a.types.join(', '), x.a.methods.join(', '),
+      x.done.length ? '발급 완료' : '새 신청'].map((v, i) => { const td = el('td', { textContent: v }); td.dataset.name = ['받은 때', '신청인', '교회', '성명', '증명서', '받는 방법', '상태'][i]; if (i === 6 && x.done.length) { td.title = `${x.done.join(', ')}호`; td.className = 'done'; } return td; }),
     el('td', {}, b('이 신청으로 만들기', () => fillFrom(x.text, x.source)),
       ...(G.signedIn() ? [b(x.hide ? '다시 보이기' : '숨기기', () => run('', async () => { await Inbox.setHidden(x.source, !x.hide); drawInbox(); }))] : [])))));
 }
-function receiveList(items, failed) {
-  S.board = items; showTab('inbox');
-  notice(items.length ? `게시판에서 신청 글 ${items.length}건을 가져왔습니다.${failed ? ` ${failed}건은 읽지 못했습니다.` : ''}` : '게시판에서 신청 글을 읽지 못했습니다. 증명서신청 목록 화면에서 북마크를 눌러 주세요.', !items.length || failed > 0);
+/** 게시판 글은 한 쪽씩 나누어 옵니다. */
+function receiveList(items, { failed, start, more }) {
+  if (start) { S.board = []; S.boardFailed = 0; }
+  const have = new Set(S.board.map((x) => x.source));
+  S.board.push(...items.filter((x) => !have.has(x.source))); S.boardFailed += failed;
+  const n = S.board.length;
+  notice(n ? `게시판에서 신청 글 ${n}건을 가져왔습니다.${S.boardFailed ? ` ${S.boardFailed}건은 읽지 못했습니다.` : ''}${more ? ' 다음 쪽을 더 읽는 중입니다.' : ''}` : '게시판에서 신청 글을 읽지 못했습니다. 증명서신청 목록 화면에서 북마크를 눌러 주세요.', !n || S.boardFailed > 0);
+  if (start) showTab('inbox'); else drawInbox();
 }
 
 // ---------------------------------------------------------------- 설정
@@ -691,10 +695,6 @@ function drawState() {
   $('ledgerCreate').hidden = !G.signedIn() || Boolean(S.ledger);
   for (const [r, [id]] of Object.entries(ASSETS)) $(`state${id}`).textContent = S.images[r] ? '들어 있습니다.' : '아직 없습니다.';
   $('stateAddress').textContent = S.book.length ? `교회 ${S.book.length}곳 (${S.bookName || ''})` : '아직 없습니다.';
-  $('stateForm').textContent = !G.signedIn() ? '로그인하면 신청서를 만들 수 있습니다.' : S.applyForm ? `신청서가 열려 있습니다.\n${S.applyForm.url}` : S.formError || '아직 신청서가 없습니다. 만들면 주소를 아는 사람은 누구나 신청할 수 있습니다.';
-  $('formCreate').hidden = !G.signedIn() || Boolean(S.applyForm) || Boolean(S.formError);
-  for (const id of ['formCopy', 'formLink', 'formEdit']) $(id).hidden = !S.applyForm;
-  if (S.applyForm) { $('formLink').href = S.applyForm.url; $('formEdit').href = S.applyForm.edit; }
   $('ledgerLink').hidden = !S.ledger; if (S.ledger) $('ledgerLink').href = S.ledger.url;
 }
 /** 저장한 값으로 문구 칸을 다시 그립니다. 적는 중인 내용이 지워지므로 저장된 값을 새로 읽었을 때만 부릅니다. */
@@ -716,8 +716,6 @@ async function loadAll() {
   await Seals.load();
   try { await Vault.load(); S.vaultError = ''; } catch (e) { S.vaultError = `보관함을 불러오지 못했습니다. ${e.message}`; } // 못 읽어도 발급은 되어야 함
   drawVault();
-  // 신청서를 못 읽어도 증명서 발급은 되어야 합니다.
-  try { S.applyForm = await Inbox.findForm(); S.formError = ''; } catch (e) { S.applyForm = null; S.formError = `신청서를 불러오지 못했습니다. ${e.message}`; }
   await refreshNo(); await readRows();
   drawState(); drawSettings(); drawFields(); draw();
   if (!$('tab-inbox').hidden) await loadInbox();
@@ -752,8 +750,6 @@ $('rrnFull').oninput = () => {
 };
 $('certNo').oninput = later; $('draft').onclick = draftPdf; $('approve').onclick = approve; $('reset').onclick = reset;
 $('inboxReload').onclick = () => run('신청을 불러오는 중입니다.', loadInbox); $('inboxAll').onchange = drawInbox;
-$('formCreate').onclick = () => window.confirm('증명서 신청서를 만들까요?\n주소를 아는 사람은 누구나 신청할 수 있게 열립니다.') && run('신청서를 만드는 중입니다.', async () => { S.applyForm = await Inbox.findForm() || await Inbox.createForm(); drawState(); return '신청서를 만들었습니다. 주소를 복사해 홈페이지의 신청 버튼에 연결해 주세요.'; });
-$('formCopy').onclick = async () => { await navigator.clipboard.writeText(S.applyForm.url); notice('신청서 주소를 복사했습니다.'); };
 $('ledgerReload').onclick = () => run('', loadRows);
 $('ledgerLabels').onclick = () => run('', async () => { await loadRows(); openLabels(pendingLabels([...S.rows].reverse().filter((r) => ['발급', '일부 발송'].includes(r.상태) && remaining(r).includes('우편')))); });
  $('ledgerQuery').oninput = drawRows;
