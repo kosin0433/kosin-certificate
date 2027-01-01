@@ -57,7 +57,7 @@ test('신청 글부터 발급, 이메일까지', async () => {
   await page.click('#approve'); await idle(page, /2건을 발급/);
   const year = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric' }).format(new Date());
   const mine = g.ledger.slice(1).filter((r) => r[18] !== 'other');
-  assert.deepEqual(mine.map((r) => [r[0], r[2], r[6], r[11]]), [[`${year}-0002`, '소속', '800101 - 1******', '발급'], [`${year}-0003`, '대표자', '800101 - 1******', '발급']]);
+  assert.deepEqual(mine.map((r) => [r[0], r[2], r[6], r[11]]), [[`${year}-0002`, '소속', '800101-1******', '발급'], [`${year}-0003`, '대표자', '800101-1******', '발급']]);
   assert.equal(g.mails.length, 0);
   await page.click('text=이메일 보내기'); assert.equal(await page.inputValue('#mailTo'), 'hong@example.com');
   await page.click('#mailSend'); await idle(page, /보냈습니다/);
@@ -231,10 +231,10 @@ test('게시판 표를 긁어 붙인 신청 글도 읽음', async () => {
     assert.equal(await page.textContent('#types [aria-pressed=true]'), '대표자');
   }
   const shows = (t) => page.waitForFunction((x) => document.querySelector('#sheet svg').textContent.includes(x), t);
-  await shows('700203 - *******'); assert.match(await page.textContent('#rrnHint'), /일곱째/);
-  await page.fill('[name=rrn]', '7002031'); await shows('700203 - 1******'); assert.equal(await page.textContent('#rrnHint'), '');
-  await page.check('#useFull'); await page.fill('#rrnFull', '800101-1234567'); await shows('800101 - 1234567'); assert.equal(await page.inputValue('[name=rrn]'), '8001011');
-  await page.uncheck('#useFull'); await shows('800101 - 1******');
+  await shows('700203-*******'); assert.match(await page.textContent('#rrnHint'), /일곱째/);
+  await page.fill('[name=rrn]', '7002031'); await shows('700203-1******'); assert.equal(await page.textContent('#rrnHint'), '');
+  await page.check('#useFull'); await page.fill('#rrnFull', '800101-1234567'); await shows('800101-1234567'); assert.equal(await page.inputValue('[name=rrn]'), '8001011');
+  await page.uncheck('#useFull'); await shows('800101-1******');
   assert.deepEqual(errors, []); await ctx.close();
 });
 
