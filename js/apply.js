@@ -17,15 +17,25 @@ const LABELS = {
 export function parseApplication(raw) {
   const text = hideRrn(raw);
   const found = {};
-  for (const l of text.split(/\r?\n/)) {
-    const m = l.match(/^\s*(?:[\d①-⑳]+[.)]?\s*|[-·*▶■○●]\s*)?([^:：]{1,20}?)\s*[:：]\s*(.+?)\s*$/);
-    if (!m) continue;
-    const label = m[1].replace(/[\s()]/g, '').toLowerCase();
+  const lines = text.split(/\r?\n/).map((l) => l.replace(/\u00a0/g, ' '));
+  const keyOf = (l) => l.replace(/^\s*(?:\d+[.)]|[①-⑳\-·*▶■○●])\s*/, '').replace(/[\s()*:：]/g, '').toLowerCase();
+  const isLabel = (l) => Object.values(LABELS).some((names) => names.includes(keyOf(l)));
+  lines.forEach((l, i) => {
+    // '교회명 : 값', 표를 긁은 '교회명<탭>값', '교회명   값', 이름과 값이 다른 줄에 있는 모양을 모두 읽는다.
+    let m = l.match(/^(.{1,24}?)\s*[:：]\s*(.+?)\s*$/) || l.trimStart().match(/^(.{1,24}?)(?:\s*\t\s*|\s{2,})(.+?)\s*$/);
+    if (!m || !isLabel(m[1])) m = l.trim().match(/^(\S{3,12})\s+(.+)$/);
+    if ((!m || !isLabel(m[1])) && isLabel(l)) {
+      const next = lines.slice(i + 1).find((x) => x.trim()) || '';
+      const type = LABELS.types.includes(keyOf(l)) && TYPES.some((t) => next.trim().startsWith(t)); // '대표자'는 칸 이름이면서 증명서 이름
+      m = type ? [l, l, next.trim()] : next && !isLabel(next) && !isLabel(next.split(/[:：\t]|\s{2,}/)[0]) ? [l, l, next.replace(/^\s*[:：]/, '').trim()] : null;
+    }
+    if (!m) return;
+    const label = keyOf(m[1]);
     for (const [k, names] of Object.entries(LABELS)) {
       const rank = names.indexOf(label);
-      if (rank >= 0 && (!found[k] || rank < found[k].rank)) found[k] = { rank, v: m[2] };
+      if (rank >= 0 && (!found[k] || rank < found[k].rank)) found[k] = { rank, v: m[2].replace(/\s+/g, ' ').trim() };
     }
-  }
+  });
   const out = Object.fromEntries(Object.entries(found).map(([k, f]) => [k, f.v]));
   const src = out.types || text.split('\n').filter((l) => /증명서/.test(l)).join(' ');
   out.types = TYPES.filter((t) => (out.types ? src.includes(t) : new RegExp(`${t}\\s*증명`).test(src)));
@@ -33,7 +43,12 @@ export function parseApplication(raw) {
   const want = (out.method || '').replace(/pdf/gi, '메일');
   out.methods = METHODS.filter((m) => want.includes(m.replace('이메일', '메일')));
   if (!out.methods.length && out.email) out.methods = ['이메일'];
-  if (out.rrn) out.rrn = out.rrn.replace(/\D/g, '').slice(0, 7);
+  if (out.name) out.name = out.name.replace(/\s*(?:담임|부|원로|은퇴)?\s*(?:목사|장로|전도사|강도사|선교사|집사|권사)님?$/, '');
+  if (out.rrn) {
+    const d = out.rrn.match(/^\s*(?:19|20)?(\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})(?!\d)/); // 생년월일
+    out.rrn = d ? d[1] + d[2].padStart(2, '0') + d[3].padStart(2, '0') : out.rrn.replace(/\D/g, '').slice(0, 7);
+  }
+  out.count = Object.keys(found).length;
   return { text, ...out };
 }
 
