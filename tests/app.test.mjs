@@ -448,7 +448,7 @@ test('로그인 없이 8종 초안 만들기', async () => {
   await page.click('[data-tab=settings]'); await page.fill('[name="set-총회장"]', '아무개'); await page.click('#saveSettings');
   const seal = await png(page, '#c33');
   const lh = process.env.CERT_LETTERHEAD || { name: 'l.png', mimeType: 'image/png', buffer: await png(page, '#def') };
-  await page.setInputFiles('#fileLetterhead', lh); await page.setInputFiles('#fileSeal', { name: 's.png', mimeType: 'image/png', buffer: seal }); await idle(page, /창을 닫을/);
+  await page.setInputFiles('#fileLetterhead', lh); await page.setInputFiles('#fileSeal', process.env.CERT_SEAL || { name: 's.png', mimeType: 'image/png', buffer: seal }); await idle(page, /창을 닫을/);
   await page.click('[data-tab=make]');
   for (const t of ['재직', '대표자', '직인', '경력', '안수', '사례비', '사실']) await page.click(`#types >> text="${t}"`);
   const v = { church: '시험', churchAddr: '가나시 시험구 시험로 1 (시험동)', name: '홍길동', addr: '가나시 사택로 2, 101동 202호', rrn: '8001011', presbytery: '가나', ordDate: '2001년 4월 10일', ordPresbytery: '가나', payYear: '2026', payAmount: '30,000,000', fact: '위 사람은 2010년부터 2020년까지 시험교회에서 시무하였으며, 교회 건축 위원회 위원으로 봉사하였습니다.' };
@@ -459,6 +459,8 @@ test('로그인 없이 8종 초안 만들기', async () => {
   await page.setInputFiles('#fields input[type=file]', { name: 'c.png', mimeType: 'image/png', buffer: seal }); await page.waitForTimeout(400);
   for (const t of ['소속', '재직', '대표자', '직인', '경력', '안수', '사례비', '사실']) {
     await page.click(`#previewTabs >> text="${t}"`); await page.waitForSelector(`svg[aria-label^="${t}"]`);
+    const at = await page.evaluate(() => { const im = [...document.querySelectorAll('#sheet image.multiply')].pop(); const n = (e, k) => Number(e.getAttribute(k)); return { top: n(im, 'y'), end: n(im, 'y') + n(im, 'height'), frame: Math.max(...[...document.querySelectorAll('#sheet line')].map((l) => n(l, 'y2'))) }; });
+    assert.ok(at.top >= 678 && at.end < at.frame && at.frame < 780, `${t} 직인은 레터지의 흰 띠와 테두리 안에 ${JSON.stringify(at)}`);
     if (OUT && t === '경력') await page.screenshot({ path: `${OUT}/make.png`, fullPage: true });
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#draft')]);
     assert.match(dl.suggestedFilename(), /^초안_/); if (OUT) await dl.saveAs(`${OUT}/${t}.pdf`);

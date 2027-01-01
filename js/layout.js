@@ -3,9 +3,11 @@
 import { CERTS } from './certs.js';
 
 export const PAGE = { w: 595.28, h: 841.89 };
-const ROW = 19.474;
-const y = (row) => 246 + (row - 10) * ROW;
-const X = { left: 57.5, right: 537.5, top: 78, rule: 154.5, bottom: 736, label: 114.9, value: 185.9, label2: 380, value2: 453 };
+const ROW = 21;
+const y = (row) => 256 + (row - 10) * ROW;
+// 레터지 아래쪽의 무늬 없는 흰 띠. 총회장 직인은 이 안에 들어가야 합니다.
+// (레터지에서 잰 자리: 위 678, 아래 780)
+const X = { left: 57.5, right: 537.5, top: 88, rule: 163, bottom: 773, label: 114.9, value: 185.9, label2: 380, value2: 453 };
 const SIZE = 10.34;
 
 /** 글을 폭에 맞춰 나눕니다. 띄어쓰기에서 먼저 나누고, 너무 긴 낱말은 글자에서 나눕니다. */
@@ -50,9 +52,9 @@ export function layout(type, d, o) {
   line(X.left, X.top, X.left, X.bottom); line(X.right, X.top, X.right, X.bottom);
   line(X.left, X.rule, X.right, X.rule);
 
-  text(c.title, mid, 123.5, { size: 21.6, bold: true, align: 'center' });
-  text('증  제', 71.2, 187.6, { bold: true });
-  text(`${o.number ? o.number.replace('-', ' - ') : '(승인하면 번호가 붙습니다)'}${o.number ? ' 호' : ''}`, X.label, 187.6);
+  text(c.title, mid, 133, { size: 21.6, bold: true, align: 'center' });
+  text('증  제', 71.2, 197, { bold: true });
+  text(`${o.number ? o.number.replace('-', ' - ') : '(승인하면 번호가 붙습니다)'}${o.number ? ' 호' : ''}`, X.label, 197);
 
   const put = (s, x, yy, right, maxLines = 1) => {
     let size = SIZE;
@@ -76,9 +78,9 @@ export function layout(type, d, o) {
   }
 
   if (c.churchSeal) {
-    const b = { x1: 235, x2: 396, y1: 206, y2: 315 };
+    const b = { x1: 235, x2: 396, y1: 222, y2: 331 };
     line(b.x1, b.y1, b.x2, b.y1); line(b.x1, b.y2, b.x2, b.y2); line(b.x1, b.y1, b.x1, b.y2); line(b.x2, b.y1, b.x2, b.y2);
-    if (o.images.churchSeal) ops.push(stamped('churchSeal', o.images.churchSeal, { cx: 315.5, cy: 260.5, size: 100, maxW: b.x2 - b.x1 - 2, maxH: b.y2 - b.y1 - 2 }));
+    if (o.images.churchSeal) ops.push(stamped('churchSeal', o.images.churchSeal, { cx: 315.5, cy: 276.5, size: 100, maxW: b.x2 - b.x1 - 2, maxH: b.y2 - b.y1 - 2 }));
   }
 
   const st = c.statement(d);
@@ -87,8 +89,8 @@ export function layout(type, d, o) {
 
   const dy = y(c.dateRow || 28);
   const t = o.date;
-  text(`${t.getFullYear()}   년       ${t.getMonth() + 1}   월       ${t.getDate()}   일`, mid + 14, dy, { bold: true, align: 'center' });
-  text(`대 한 예 수 교 장 로 회 고 신 총 회   총 회 장   ${[...(o.president || '').replace(/\s/g, '')].join('  ')}   인`, 462, 691, { size: 14.1, bold: true, align: 'right' });
-  if (o.images.seal) ops.push(stamped('seal', o.images.seal, { cx: 479, cy: 691, size: 84, maxW: 160, maxH: 160 }));
+  text(`${t.getFullYear()}   년       ${t.getMonth() + 1}   월       ${t.getDate()}   일`, mid, dy, { bold: true, align: 'center' });
+  text(`대 한 예 수 교 장 로 회 고 신 총 회   총 회 장   ${[...(o.president || '').replace(/\s/g, '')].join('  ')}   인`, 462, 730, { size: 14.1, bold: true, align: 'right' });
+  if (o.images.seal) ops.push(stamped('seal', o.images.seal, { cx: 479, cy: 726, size: 84, maxW: 92, maxH: 92 }));
   return { ops, overflow };
 }
