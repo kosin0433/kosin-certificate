@@ -21,6 +21,15 @@ export const DEFAULTS = {
 const cell = (v) => ({ userEnteredValue: { stringValue: String(v ?? '') } });
 const row = (vals) => ({ values: vals.map(cell) });
 export const pad = (year, n) => `${year}-${String(n).padStart(4, '0')}`;
+/** '2027-12', '2027 - 0012호' 를 { year, n } 으로 읽습니다. 번호가 아니면 null. */
+export function parseNumber(s) {
+  const m = String(s).trim().match(/^(20\d\d)\s*-\s*(\d{1,4})\s*호?$/);
+  return m && Number(m[2]) > 0 ? { year: Number(m[1]), n: Number(m[2]) } : null;
+}
+
+export class TakenError extends Error {
+  constructor(number) { super(`${number}호는 이미 쓴 번호입니다.`); }
+}
 
 export class Ledger {
   constructor(id) { this.id = id; this.url = `https://docs.google.com/spreadsheets/d/${id}/edit`; }
@@ -63,21 +72,27 @@ export class Ledger {
     return new Set((r.developerMetadata || []).map((m) => m.metadataId).filter((i) => Math.floor(i / 10000) === year).map((i) => i % 10000));
   }
 
+  async next(year) { return Math.max(0, ...await this.used(year)) + 1; }
+
   async rows() {
     const r = await api(`${SHEETS}/${this.id}/values/${encodeURIComponent(`발급대장!A2:${LAST}`)}`);
     return (r.values || []).map((v, i) => ({ row: i + 2, ...Object.fromEntries(COLUMNS.map((c, j) => [c, v[j] || ''])) }));
   }
 
-  /** 번호를 하나 잡고 대장에 '작성중' 줄을 넣습니다. 번호(예: 2027-0001)를 돌려줍니다. */
-  async claim(year, record) {
+  /**
+   * 번호를 하나 잡고 대장에 '작성중' 줄을 넣습니다. 번호(예: 2027-0001)를 돌려줍니다.
+   * want 를 주면 꼭 그 번호만 씁니다. 이미 쓴 번호면 다른 번호로 바꾸지 않고 멈춥니다.
+   */
+  async claim(year, record, want = 0) {
     const uid = record.처리ID;
     const before = (await this.rows()).find((r) => r.처리ID === uid);
     if (before) return before.발급번호; // 지난 요청의 답만 못 받은 경우
     let floor = 0;
     for (let i = 0; i < 30; i += 1) {
       const used = await this.used(year);
-      const n = Math.max(floor, ...used) + 1;
-      if (n > 9999) throw new Error('올해 번호를 모두 썼습니다.');
+      const n = want || Math.max(floor, ...used) + 1;
+      if (want && used.has(want)) throw new TakenError(pad(year, want));
+      if (n > 9999) throw new Error('다음 번호가 9999를 넘습니다. 증명서 번호 칸에 쓸 번호를 직접 적어 주세요.');
       const number = pad(year, n);
       try {
         await this.batch([this.mark(year * 10000 + n),
@@ -89,6 +104,7 @@ export class Ledger {
       const same = (await this.rows()).filter((r) => r.발급번호 === number).map((r) => r.처리ID);
       if (same.length > 1 && [...same].sort()[0] !== uid) {
         await this.update(uid, { 상태: '취소', 비고: '번호가 겹쳐 자동 취소', 처리ID: `${uid}-x` });
+        if (want) throw new TakenError(number);
         floor = n; continue;
       }
       return number;

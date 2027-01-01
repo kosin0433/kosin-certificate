@@ -1,7 +1,7 @@
 import { TYPES, CERTS, MAX_CAREER, fieldsFor, prepare, missing, maskRrn, rrnHead, fullRrn, churchFull, presbyteryFull } from './certs.js';
 import { preview, makePdf, readAsset } from './render.js';
 import * as G from './google.js';
-import { Ledger, DEFAULTS } from './ledger.js';
+import { Ledger, DEFAULTS, TakenError, pad, parseNumber } from './ledger.js';
 import { parseApplication, hideRrn, bookmarklet, listen } from './apply.js';
 import { parseAddressBook, search } from './address.js';
 import { sendMail, validEmail } from './mail.js';
@@ -117,6 +117,23 @@ function showHits() {
   box.replaceChildren(el('p', { className: 'hint', textContent: hits.length ? '주소록에서 찾았습니다. 맞는 줄을 누르면 채워집니다.' : '주소록에 없는 교회명입니다. 직접 적어 주세요.' }), ...buttons.slice(0, 15));
 }
 
+// ---------------------------------------------------------------- 증명서 번호
+// 저절로 들어간 번호(S.auto)를 그대로 두면 겹칠 때 다음 번호로 넘어가고, 직접 고친 번호는 꼭 그 번호만 씁니다.
+async function refreshNo() {
+  if (!S.ledger || locked()) return;
+  const year = today().getFullYear();
+  const before = S.auto;
+  S.auto = pad(year, await S.ledger.next(year));
+  const box = $('certNo');
+  if (!box.value.trim() || box.value.trim() === before) box.value = S.auto;
+}
+/** 고른 증명서마다 붙을 번호. 여러 건이면 적은 번호부터 차례로 붙습니다. */
+function planned(type) {
+  const p = parseNumber($('certNo').value);
+  const i = TYPES.filter((t) => S.types.has(t)).indexOf(type);
+  return p && i >= 0 && p.n + i <= 9999 ? pad(p.year, p.n + i) : '';
+}
+
 // ---------------------------------------------------------------- 미리보기
 let timer; let turn = 0;
 const later = () => { clearTimeout(timer); timer = setTimeout(draw, 200); };
@@ -128,7 +145,7 @@ async function draw() {
   $('previewTabs').replaceChildren(...(types.length > 1 ? types.map((t) => el('button', { type: 'button', textContent: t, ariaPressed: String(t === S.shown), onclick: () => { S.shown = t; draw(); } })) : []));
   try {
     const job = S.jobs.find((j) => j.type === S.shown);
-    const { svg, overflow } = await preview(S.shown, prepare(S.form), { number: job?.number || '', date: today(), president: S.settings.총회장, images: imagesFor(S.form) });
+    const { svg, overflow } = await preview(S.shown, prepare(S.form), { number: job?.number || planned(S.shown), date: today(), president: S.settings.총회장, images: imagesFor(S.form) });
     if (me !== turn) return;
     $('sheet').replaceChildren(svg, ...(overflow.length ? [el('p', { className: 'warn', textContent: '글이 칸보다 깁니다. 조금 줄여 주세요.' })] : []));
   } catch (e) { notice(e.message, true); }
@@ -174,7 +191,7 @@ const draftPdf = () => run('초안을 만드는 중입니다.', async () => {
   return '번호가 없는 초안입니다.';
 });
 
-function startJobs() {
+async function startJobs() {
   if (!G.signedIn()) throw new Error('먼저 구글 로그인을 해 주세요.');
   if (!S.ledger) throw new Error('설정에서 발급대장을 먼저 만들어 주세요.');
   if (!S.images.letterhead || !S.images.seal) throw new Error('설정에서 레터지와 총회장 직인을 먼저 넣어 주세요.');
@@ -183,12 +200,23 @@ function startJobs() {
   const types = TYPES.filter((t) => S.types.has(t));
   for (const t of types) { const m = missing(t, S.form); if (m.length) throw new Error(`${CERTS[t].file}에 빠진 칸이 있습니다: ${m.join(', ')}`); }
   if (S.form.method === '이메일' && S.form.dest && !validEmail(S.form.dest.trim())) throw new Error('받을 이메일 주소를 확인해 주세요.');
+  if ($('certNo').value.trim() && !parseNumber($('certNo').value)) throw new Error('증명서 번호는 2027-0001처럼 적어 주세요.');
+  await refreshNo(); draw();
+  const manual = $('certNo').value.trim() !== S.auto;
+  const numbers = types.map(planned);
+  if (numbers.includes('')) throw new Error('증명서 번호는 2027-0001처럼 적어 주세요. 끝 번호는 9999까지입니다.');
+  if (manual) {
+    const { year } = parseNumber(numbers[0]);
+    const used = await S.ledger.used(year);
+    const taken = numbers.filter((x) => used.has(parseNumber(x).n));
+    if (taken.length) throw new Error(`${taken.join(', ')}호는 이미 쓴 번호입니다. 다른 번호를 적어 주세요.`);
+  }
   const who = `${churchFull(S.form.church).replace('대한예수교장로회 ', '')} ${S.form.name}`.trim();
 
-  if (!window.confirm(`${who}\n${types.map((t) => CERTS[t].file).join(', ')}\n\n${types.length}건을 승인하고 발급번호를 붙일까요?`)) return false;
+  if (!window.confirm(`${who}\n${types.map((t, i) => `${numbers[i]}호 ${CERTS[t].file}`).join('\n')}\n\n${types.length}건을 승인하고 이 번호로 발급할까요?`)) return false;
   const form = { ...S.form, career: S.form.career.map((c) => ({ ...c })) };
   const common = { form, rrnFull, date: today(), president: S.settings.총회장, images: imagesFor(form) };
-  S.jobs = types.map((type) => ({ type, uid: crypto.randomUUID(), ...common }));
+  S.jobs = types.map((type, i) => ({ type, uid: crypto.randomUUID(), want: manual ? parseNumber(numbers[i]) : null, ...common }));
   clearFull();
   return true;
 }
@@ -198,10 +226,16 @@ async function issue(j) {
   if (!j.number) {
     // 글이 칸을 넘치면 번호를 받기 전에 멈춥니다.
     await makePdf(j.type, prepare(f), { ...j, number: '0000-0000' });
-    j.number = await S.ledger.claim(j.date.getFullYear(), {
+    const record = {
       발급일: ymd(j.date), 종류: j.type, 교회명: churchFull(f.church).replace('대한예수교장로회 ', ''), 노회: presbyteryFull(f.presbytery || f.ordPresbytery), 성명: f.name,
       '주민등록번호(가림)': hasRrn ? maskRrn(f.rrn) : '', 용도: f.purpose, 부수: f.copies, 받는방법: f.method, 받는곳: f.dest, 승인일시: stamp(), 승인자: G.currentAccount(),
-      신청글: f.source, 비고: j.rrnFull && hasRrn ? '전체 번호로 발급' : '', 처리ID: j.uid });
+      신청글: f.source, 비고: j.rrnFull && hasRrn ? '전체 번호로 발급' : '', 처리ID: j.uid };
+    try { j.number = await S.ledger.claim(j.want?.year || j.date.getFullYear(), record, j.want?.n); } catch (e) {
+      if (!(e instanceof TakenError)) throw e;
+      j.want = null; // 확인한 뒤 그 사이에 다른 곳에서 쓴 경우
+      throw new Error(`${e.message} 방금 다른 곳에서 쓴 것 같습니다. 이어서 발급하면 다음 빈 번호가 붙습니다.`);
+    }
+    if (j === S.jobs[0]) $('certNo').value = j.number;
   }
   j.name = `${baseName(j.type, f, j.number)}.pdf`;
   j.full = Boolean(j.rrnFull && hasRrn);
@@ -215,10 +249,10 @@ async function issue(j) {
   j.done = true; j.rrnFull = '';
 }
 const approve = () => run('발급하는 중입니다. 창을 닫지 마세요.', async () => {
-  if (!S.jobs.length && !startJobs()) return '';
+  if (!S.jobs.length && !(await startJobs())) return '';
   syncButtons();
   try { for (const j of S.jobs) if (!j.done) await issue(j); } catch (e) {
-    throw new Error(`${e.message}\n「이어서 발급」을 누르면 받은 번호 그대로 계속합니다.`);
+    throw new Error(`${e.message}\n「이어서 발급」을 누르면 이미 받은 번호는 그대로 두고 계속합니다.`);
   } finally { drawResult(); draw(); }
   return `${S.jobs.length}건을 발급했습니다.`;
 });
@@ -235,7 +269,8 @@ function drawResult() {
 }
 function reset() {
   if (S.jobs.some((j) => !j.done) && S.jobs.length) { notice('아직 끝나지 않은 발급이 있습니다. 「이어서 발급」을 먼저 눌러 주세요.', true); return; }
-  S.jobs = []; S.form = blankForm(); S.types = new Set(['소속']); S.shown = '소속';
+  S.jobs = []; S.form = blankForm(); S.types = new Set(['소속']); S.shown = '소속'; $('certNo').value = '';
+  if (S.ledger && G.signedIn()) run('', async () => { await refreshNo(); draw(); });
   $('applyText').value = ''; clearFull(); drawResult(); drawTypes(); drawFields(); draw(); notice('');
 }
 
@@ -340,6 +375,7 @@ async function loadAll() {
   for (const role of Object.keys(ASSETS)) { const f = await G.findByRole(role); if (f) S.images[role] = await readAsset(await G.download(f.id)); }
   const a = await G.findByRole('address');
   if (a) { const j = JSON.parse(await (await G.download(a.id)).text()); S.book = j.book; S.bookName = j.name; }
+  await refreshNo();
   drawState(); drawSettings(); drawFields(); draw();
   if (!$('tab-ledger').hidden) await loadRows();
 }
@@ -359,9 +395,9 @@ function showTab(name) {
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => showTab(b.dataset.tab);
 $('login').onclick = login; $('readApply').onclick = () => fillFrom($('applyText').value);
 $('useFull').onchange = (e) => { $('fullBox').hidden = !e.target.checked; $('rrnFull').value = ''; };
-$('draft').onclick = draftPdf; $('approve').onclick = approve; $('reset').onclick = reset;
+$('certNo').oninput = later; $('draft').onclick = draftPdf; $('approve').onclick = approve; $('reset').onclick = reset;
 $('ledgerReload').onclick = () => run('', loadRows); $('ledgerQuery').oninput = drawRows;
-$('ledgerCreate').onclick = () => run('발급대장을 만들고 번호 중복 방지를 점검하는 중입니다.', async () => { S.ledger = await Ledger.open() || await Ledger.create(); S.settings = await S.ledger.settings(); drawState(); drawSettings(); return '발급대장을 만들었습니다. 총회장 이름을 적고 저장해 주세요.'; });
+$('ledgerCreate').onclick = () => run('발급대장을 만들고 번호 중복 방지를 점검하는 중입니다.', async () => { S.ledger = await Ledger.open() || await Ledger.create(); S.settings = await S.ledger.settings(); await refreshNo(); drawState(); drawSettings(); draw(); return '발급대장을 만들었습니다. 총회장 이름을 적고 저장해 주세요.'; });
 $('saveSettings').onclick = () => run('저장하는 중입니다.', async () => {
   const s = Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, document.querySelector(`[name="set-${k}"]`).value]));
   if (S.ledger) await S.ledger.saveSettings(s);

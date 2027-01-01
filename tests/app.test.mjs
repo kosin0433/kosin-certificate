@@ -93,6 +93,28 @@ test('중간에 끊겨도 같은 번호로 이어서 발급하고, 전체 번호
   assert.deepEqual(errors, []); await ctx.close();
 });
 
+test('증명서 번호를 직접 고치면 꼭 그 번호로 발급하고, 이미 쓴 번호는 받지 않음', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page); await fill(page);
+  const year = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric' }).format(new Date());
+  assert.equal(await page.inputValue('#certNo'), `${year}-0001`);
+  await page.fill('#certNo', '12호'); await page.click('#approve'); await idle(page, /0001처럼/);
+  await page.fill('#certNo', `${year}-0015`); await page.waitForFunction(() => /0015/.test(document.querySelector('#sheet svg').textContent));
+  if (OUT) await page.screenshot({ path: `${OUT}/number.png` });
+  await page.click('#approve'); await idle(page, /2건을 발급/);
+  assert.deepEqual(g.ledger.slice(1).map((r) => r[0]), [`${year}-0015`, `${year}-0016`]);
+  await page.click('#reset'); await page.waitForFunction((v) => document.getElementById('certNo').value === v, `${year}-0017`);
+  await fill(page); await page.fill('#certNo', `${year}-0014`); // 두 건이면 0015가 겹침
+  await page.click('#approve'); await idle(page, /0015호는 이미 쓴 번호/);
+  assert.equal(g.ledger.length, 3);
+  // 확인한 바로 뒤에 다른 사람이 같은 번호를 먼저 쓴 경우: 멋대로 바꾸지 않고 멈춘다
+  await page.fill('#certNo', `${year}-0005`); g.onClaim = (id) => { g.marks.add(id); };
+  await page.click('#approve'); await idle(page, /0005호는 이미 쓴 번호/);
+  assert.equal(g.ledger.length, 3);
+  await page.click('#approve'); await idle(page, /2건을 발급/);
+  assert.deepEqual(g.ledger.slice(3).map((r) => r[0]), [`${year}-0017`, `${year}-0006`]);
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
 test('PDF에 들어가는 글자가 빠지지 않음', async () => {
   const { ctx, page } = await open({ google: false });
   // 부분 글꼴의 글자 위치가 짝수로 맞아야 모든 글자가 나옵니다.
