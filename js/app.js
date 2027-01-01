@@ -287,15 +287,17 @@ function fillFrom(raw, url = '') {
 
 // ---------------------------------------------------------------- 발급
 function clearFull() { $('useFull').checked = false; $('rrnFull').value = ''; $('fullBox').hidden = true; }
-/** 전체 번호 칸에 13자리를 다 적었을 때만 그 번호. 미리보기와 초안에 씁니다. */
-const typedFull = () => ($('useFull').checked && fullRrn($('rrnFull').value) ? $('rrnFull').value : '');
+/** 위 칸의 생년월일 6자리와 여기 적은 뒷자리 7자리를 이은 번호. 다 적지 않았거나 서로 맞지 않으면 빈 값. */
+const joined = () => { const head = rrnHead(S.form.rrn); const back = $('rrnFull').value; return head.length === 7 && /^[1-8]\d{6}$/.test(back) && back[0] === head[6] && back.slice(0, 6) !== head.slice(0, 6) ? fullRrn(head.slice(0, 6) + back) : ''; };
+const typedFull = () => ($('useFull').checked ? joined() : '');
 function readFull() {
   if (!$('useFull').checked) return '';
-  const v = fullRrn($('rrnFull').value);
-  if (!v) throw new Error('전체 주민등록번호 13자리를 적거나, 전체 번호 발급을 꺼 주세요.');
-  if (rrnHead(S.form.rrn) && rrnHead(S.form.rrn) !== rrnHead(v)) throw new Error('전체 번호와 앞 7자리가 서로 다릅니다.');
-  S.form.rrn = rrnHead(v);
-  return v;
+  const head = rrnHead(S.form.rrn); const back = $('rrnFull').value;
+  if (head.length !== 7) throw new Error('위의 주민등록번호 칸에 생년월일 6자리를 먼저 적어 주세요.');
+  if (back.length !== 7) throw new Error('주민등록번호 뒷자리 7자리를 적거나, 전체 번호 발급을 꺼 주세요.');
+  if (back.slice(0, 6) === head.slice(0, 6) || !/^[1-8]/.test(back)) throw new Error('생년월일이 아니라 주민등록번호 뒷자리 7자리를 적어 주세요.');
+  if (!joined()) throw new Error('위 칸의 일곱째 숫자와 뒷자리의 첫 숫자가 서로 다릅니다.');
+  return joined();
 }
 const baseName = (type, form, number) => [number || '초안', withoutDenom(printedChurch(form)) || form.name, CERTS[type].file].filter(Boolean).join('_').replace(/[\\/:*?"<>|]/g, '');
 
@@ -644,8 +646,11 @@ for (const b of document.querySelectorAll('nav button')) b.onclick = () => showT
 $('login').onclick = login; $('readApply').onclick = () => fillFrom($('applyText').value);
 $('useFull').onchange = (e) => { $('fullBox').hidden = !e.target.checked; $('rrnFull').value = ''; draw(); };
 $('rrnFull').oninput = () => {
-  const head = rrnHead($('rrnFull').value); const box = document.querySelector('[name=rrn]');
-  if (typedFull() && box) { box.value = head; box.oninput(); } else later();
+  const d = $('rrnFull').value.replace(/\D/g, ''); const box = document.querySelector('[name=rrn]');
+  const back = d.length === 13 ? d.slice(6) : d.slice(0, 7); // 13자리를 통째로 붙여 넣으면 앞자리는 위 칸으로
+  $('rrnFull').value = back;
+  const birth = d.length === 13 ? d.slice(0, 6) : rrnHead(S.form.rrn).slice(0, 6);
+  if (box && birth.length === 6 && back.length === 7 && /^[1-8]/.test(back) && back.slice(0, 6) !== birth) { box.value = birth + back[0]; box.oninput(); } else later();
 };
 $('certNo').oninput = later; $('draft').onclick = draftPdf; $('approve').onclick = approve; $('reset').onclick = reset;
 $('inboxReload').onclick = () => run('신청을 불러오는 중입니다.', loadInbox); $('inboxAll').onchange = drawInbox;

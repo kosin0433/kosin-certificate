@@ -73,7 +73,7 @@ test('신청 글부터 발급, 이메일까지', async () => {
 test('중간에 끊겨도 같은 번호로 이어서 발급하고, 전체 번호는 드라이브와 대장에 남지 않음', async () => {
   const { ctx, g, page, errors } = await open(); await setup(page); await fill(page);
   await page.click('#types >> text=대표자');
-  await page.check('#useFull'); await page.fill('#rrnFull', '800101-1234567');
+  await page.check('#useFull'); await page.fill('#rrnFull', '1234567');
   const calls = await page.evaluate(() => { window.__t = []; const o = window.PDFLib.PDFPage.prototype.drawText; window.PDFLib.PDFPage.prototype.drawText = function f(s, x) { window.__t.push(s); return o.call(this, s, x); }; return 0; });
   assert.equal(calls, 0);
   g.failUpload = 1;
@@ -235,7 +235,9 @@ test('게시판 표를 긁어 붙인 신청 글도 읽음', async () => {
   await page.fill('[name=rrn]', ''); await page.type('[name=rrn]', '7002032'); await shows('700203-2******'); assert.equal(await page.textContent('#rrnHint'), ''); // 이어서 친 숫자가 이김
   await page.press('[name=rrn]', 'Backspace'); await page.press('[name=rrn]', 'Tab'); assert.equal(await page.inputValue('[name=rrn]'), '7002031'); await shows('700203-1******'); // 비워 두면 1
   await page.fill('[name=rrn]', '7002031'); assert.equal(await page.textContent('#rrnHint'), '');
-  await page.check('#useFull'); await page.fill('#rrnFull', '800101-1234567'); await shows('800101-1234567'); assert.equal(await page.inputValue('[name=rrn]'), '8001011');
+  await page.check('#useFull'); await page.fill('#rrnFull', '2345678'); await shows('700203-2345678'); assert.equal(await page.inputValue('[name=rrn]'), '7002032'); // 뒷자리 7자리만
+  await page.fill('#rrnFull', '7002031'); await shows('700203-2******'); // 앞자리를 잘못 적으면 쓰지 않음
+  await page.fill('#rrnFull', '800101-1234567'); await shows('800101-1234567'); assert.equal(await page.inputValue('#rrnFull'), '1234567'); assert.equal(await page.inputValue('[name=rrn]'), '8001011');
   await page.uncheck('#useFull'); await shows('800101-1******');
   assert.deepEqual(errors, []); await ctx.close();
 });
