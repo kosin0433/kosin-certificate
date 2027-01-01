@@ -34,5 +34,7 @@ export function buildMime({ to, subject, body, files }) {
 export async function sendMail(m) {
   const size = m.files.reduce((n, f) => n + f.bytes.length, 0);
   if (size > 17e6) throw new Error('첨부 파일이 너무 큽니다. 두 번에 나눠 보내 주세요.');
-  return api('https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=media', { method: 'POST', body: buildMime(m), type: 'message/rfc822' });
+  // /upload/gmail 주소는 메일을 보내 놓고도 브라우저가 답을 읽지 못하게 막으므로(CORS) 쓰지 않습니다.
+  const raw = b64(utf8(buildMime(m))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  return api('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', { method: 'POST', json: { raw } });
 }
