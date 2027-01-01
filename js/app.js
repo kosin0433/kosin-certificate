@@ -55,7 +55,11 @@ function field(f) {
   input.oninput = set;
   if (f.key === 'rrn') {
     input.inputMode = 'numeric'; input.placeholder = '8001011';
-    input.oninput = () => { input.value = rrnHead(input.value); S.form.rrn = input.value; later(); };
+    const hint = el('p', { id: 'rrnHint', className: 'hint' });
+    const tell = () => { hint.textContent = input.value.length === 6 ? '생년월일만 있습니다. 일곱째 숫자를 이어서 적어야 발급됩니다. (남 1, 여 2, 2000년 이후 출생은 남 3, 여 4)' : ''; };
+    input.oninput = () => { input.value = rrnHead(input.value); S.form.rrn = input.value; tell(); later(); };
+    tell();
+    return el('div', {}, el('label', {}, f.label, input), hint);
   }
   if (f.key === 'church') return churchField(f, input);
   return el('label', { className: /addr|Addr|fact/.test(f.key) ? 'wide' : '' }, f.label, input);
@@ -252,7 +256,7 @@ async function draw() {
   $('previewTabs').replaceChildren(...(types.length > 1 ? types.map((t) => el('button', { type: 'button', textContent: t, ariaPressed: String(t === S.shown), onclick: () => { S.shown = t; draw(); } })) : []));
   try {
     const job = S.jobs.find((j) => j.type === S.shown);
-    const { svg, overflow } = await preview(S.shown, prepare(S.form), { number: job?.number || planned(S.shown), date: today(), president: S.settings.총회장, images: imagesFor(S.form) });
+    const { svg, overflow } = await preview(S.shown, prepare(S.form, { rrnFull: typedFull() }), { number: job?.number || planned(S.shown), date: today(), president: S.settings.총회장, images: imagesFor(S.form) });
     if (me !== turn) return;
     $('sheet').replaceChildren(svg, ...(overflow.length ? [el('p', { className: 'warn', textContent: '글이 칸보다 깁니다. 조금 줄여 주세요.' })] : []));
   } catch (e) { notice(e.message, true); }
@@ -280,6 +284,8 @@ function fillFrom(raw, url = '') {
 
 // ---------------------------------------------------------------- 발급
 function clearFull() { $('useFull').checked = false; $('rrnFull').value = ''; $('fullBox').hidden = true; }
+/** 전체 번호 칸에 13자리를 다 적었을 때만 그 번호. 미리보기와 초안에 씁니다. */
+const typedFull = () => ($('useFull').checked && fullRrn($('rrnFull').value) ? $('rrnFull').value : '');
 function readFull() {
   if (!$('useFull').checked) return '';
   const v = fullRrn($('rrnFull').value);
@@ -300,7 +306,7 @@ const draftPdf = () => run('초안을 만드는 중입니다.', async () => {
   const type = S.shown;
   const job = S.jobs.find((j) => j.type === type);
   if (job?.bytes) { if (paperView()) save(job.paperBytes, paperName(job.name)); else save(job.bytes, job.name); return ''; }
-  save(await makePdf(type, prepare(S.form), { number: '', date: today(), president: S.settings.총회장, images: imagesFor(S.form) }), `${baseName(type, S.form)}.pdf`);
+  save(await makePdf(type, prepare(S.form, { rrnFull: typedFull() }), { number: '', date: today(), president: S.settings.총회장, images: imagesFor(S.form) }), `${baseName(type, S.form)}.pdf`);
   return '번호가 없는 초안입니다.';
 });
 
@@ -593,7 +599,11 @@ function showTab(name) {
 // ---------------------------------------------------------------- 시작
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => showTab(b.dataset.tab);
 $('login').onclick = login; $('readApply').onclick = () => fillFrom($('applyText').value);
-$('useFull').onchange = (e) => { $('fullBox').hidden = !e.target.checked; $('rrnFull').value = ''; };
+$('useFull').onchange = (e) => { $('fullBox').hidden = !e.target.checked; $('rrnFull').value = ''; draw(); };
+$('rrnFull').oninput = () => {
+  const head = rrnHead($('rrnFull').value); const box = document.querySelector('[name=rrn]');
+  if (typedFull() && box) { box.value = head; box.oninput(); } else later();
+};
 $('certNo').oninput = later; $('draft').onclick = draftPdf; $('approve').onclick = approve; $('reset').onclick = reset;
 $('ledgerReload').onclick = () => run('', loadRows);
 $('ledgerLabels').onclick = () => run('', async () => { await loadRows(); openLabels(pendingLabels([...S.rows].reverse().filter((r) => ['발급', '일부 발송'].includes(r.상태) && remaining(r).includes('우편')))); });

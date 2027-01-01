@@ -135,7 +135,7 @@ export const presbyteryFull = (v) => { const s = clean(v); return s && !s.endsWi
 
 /** 숫자만 뽑아 앞 7자리까지만 남깁니다. */
 export const rrnHead = (v) => String(v ?? '').replace(/\D/g, '').slice(0, 7);
-export const maskRrn = (v) => { const d = rrnHead(v); return d.length === 7 ? `${d.slice(0, 6)} - ${d[6]}******` : ''; };
+export const maskRrn = (v) => { const d = rrnHead(v); return d.length === 7 ? `${d.slice(0, 6)} - ${d[6]}******` : d.length === 6 ? `${d} - *******` : ''; };
 export const fullRrn = (v) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length === 13 ? `${d.slice(0, 6)} - ${d.slice(6)}` : ''; };
 
 /** 화면에 적은 값을 증명서에 찍을 값으로 바꿉니다. 전체 번호는 rrnFull 을 줄 때만 씁니다. */

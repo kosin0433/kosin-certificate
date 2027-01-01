@@ -230,6 +230,11 @@ test('게시판 표를 긁어 붙인 신청 글도 읽음', async () => {
     for (const [k, v] of Object.entries({ church: '시험교회', presbytery: '가나중부노회', name: '홍길동', purpose: '기부금납입증명서', rrn: '700203' })) assert.equal(await page.inputValue(`[name=${k}]`), v, k);
     assert.equal(await page.textContent('#types [aria-pressed=true]'), '대표자');
   }
+  const shows = (t) => page.waitForFunction((x) => document.querySelector('#sheet svg').textContent.includes(x), t);
+  await shows('700203 - *******'); assert.match(await page.textContent('#rrnHint'), /일곱째/);
+  await page.fill('[name=rrn]', '7002031'); await shows('700203 - 1******'); assert.equal(await page.textContent('#rrnHint'), '');
+  await page.check('#useFull'); await page.fill('#rrnFull', '800101-1234567'); await shows('800101 - 1234567'); assert.equal(await page.inputValue('[name=rrn]'), '8001011');
+  await page.uncheck('#useFull'); await shows('800101 - 1******');
   assert.deepEqual(errors, []); await ctx.close();
 });
 
