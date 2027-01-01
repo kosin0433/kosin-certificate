@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://www.googleapis.com https://sheets.googleapis.com https://gmail.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>고신총회 증명서 발급</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/app.css">
+<script defer src="vendor/pdf-lib.min.js"></script>
+<script defer src="vendor/fontkit.umd.min.js"></script>
+<script defer src="vendor/xlsx.full.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<header>
+  <h1>고신총회 증명서 발급</h1>
+  <nav>
+    <button type="button" data-tab="make" aria-current="page">증명서 만들기</button>
+    <button type="button" data-tab="ledger">발급대장</button>
+    <button type="button" data-tab="settings">설정</button>
+  </nav>
+  <div class="login"><span id="who"></span><button type="button" id="login">구글 로그인</button></div>
+</header>
+<p id="notice" role="status" hidden></p>
+
+<main id="tab-make">
+  <section class="form" aria-label="입력">
+    <details id="applyBox" open>
+      <summary>신청 글 가져오기</summary>
+      <p class="hint">게시판 신청 글에서 북마크를 누르면 여기로 옵니다. 글을 복사해 붙여 넣어도 됩니다. 주민등록번호 뒷자리는 자동으로 가립니다.</p>
+      <textarea id="applyText" rows="5" aria-label="신청 글"></textarea>
+      <button type="button" id="readApply">칸 채우기</button>
+    </details>
+    <fieldset><legend>증명서 종류</legend><div id="types" class="chips"></div></fieldset>
+    <div id="bookBox"><div id="bookHits"></div></div>
+    <div id="fields" class="grid"></div>
+    <fieldset class="full"><legend>주민등록번호 표시</legend>
+      <label class="check"><input type="checkbox" id="useFull"> 전체 번호로 발급 (꼭 필요할 때만)</label>
+      <div id="fullBox" hidden><label>전체 번호 13자리 <input id="rrnFull" inputmode="numeric" autocomplete="off" maxlength="14"></label>
+      <p class="hint">전체 번호는 지금 내려받거나 보내는 파일에만 들어갑니다. 발급대장과 드라이브에는 가린 번호로 남습니다.</p></div>
+    </fieldset>
+    <div class="grid" id="delivery"></div>
+    <div class="actions">
+      <button type="button" id="draft">초안 PDF 받기</button>
+      <button type="button" id="approve" class="primary">승인하고 발급</button>
+      <button type="button" id="reset">새로 쓰기</button>
+    </div>
+    <div id="result" aria-live="polite"></div>
+  </section>
+  <section class="paper" aria-label="미리보기"><div id="previewTabs" class="chips"></div><div id="sheet"></div></section>
+</main>
+
+<main id="tab-ledger" hidden>
+  <div class="actions"><input id="ledgerQuery" type="search" placeholder="교회명, 성명, 번호로 찾기" aria-label="발급대장 찾기"><button type="button" id="ledgerReload">새로 고침</button><a id="ledgerLink" target="_blank" rel="noopener noreferrer" hidden>구글 시트로 열기</a></div>
+  <div class="scroll"><table><thead><tr><th>번호</th><th>발급일</th><th>종류</th><th>교회</th><th>성명</th><th>받는 방법</th><th>상태</th><th>발송</th><th></th></tr></thead><tbody id="ledgerRows"></tbody></table></div>
+  <p id="ledgerEmpty" class="hint"></p>
+</main>
+
+<main id="tab-settings" hidden class="settings">
+  <section><h2>1. 발급대장</h2><p id="ledgerState" class="hint"></p><button type="button" id="ledgerCreate" hidden>발급대장 새로 만들기</button></section>
+  <section><h2>2. 자료 넣기</h2>
+    <p class="hint">로그인한 상태에서 넣으면 구글 드라이브에 저장되어 다음부터 다시 넣지 않아도 됩니다.</p>
+    <label>레터지 (PNG, JPG 권장) <input type="file" id="fileLetterhead" accept=".png,.jpg,.jpeg,.pdf"></label><p id="stateLetterhead" class="hint"></p>
+    <label>총회장 직인 그림 (PNG, JPG) <input type="file" id="fileSeal" accept=".png,.jpg,.jpeg"></label><p id="stateSeal" class="hint"></p>
+    <label>주소록 (웹교회관리에서 받은 파일) <input type="file" id="fileAddress" accept=".xls,.xlsx,.csv"></label><p id="stateAddress" class="hint"></p>
+  </section>
+  <section><h2>3. 문구</h2><div id="settingFields"></div><button type="button" id="saveSettings">저장</button></section>
+  <section><h2>4. 게시판 북마크</h2>
+    <p class="hint">아래 단추를 브라우저 북마크 줄로 끌어다 놓으세요. 게시판에서 신청 글을 연 다음 그 북마크를 누르면 내용이 이 프로그램으로 옵니다.</p>
+    <a id="bookmarklet" class="bm">증명서 신청 가져오기</a></section>
+</main>
+
+<dialog id="mailDialog">
+  <form method="dialog">
+    <h2>이메일 보내기</h2>
+    <label>받는 사람 <input id="mailTo" type="email" autocomplete="off"></label>
+    <label>제목 <input id="mailSubject"></label>
+    <label>내용 <textarea id="mailBody" rows="8"></textarea></label>
+    <p class="hint">첨부: <span id="mailFiles"></span></p>
+    <p id="mailWarn" class="warn" hidden>전체 주민등록번호가 들어 있는 파일입니다. 받는 주소를 한 번 더 확인해 주세요.</p>
+    <p id="mailError" class="warn" role="alert"></p>
+    <div class="actions"><button type="button" id="mailSend" class="primary">보내기</button><button value="cancel">닫기</button></div>
+  </form>
+</dialog>
+</body>
+</html>

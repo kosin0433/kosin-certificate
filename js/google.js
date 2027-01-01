@@ -1,0 +1,103 @@
+// 구글 로그인과 API 호출. 접근 토큰은 이 파일의 변수에만 두고 어디에도 저장하지 않습니다.
+import { CONFIG } from './config.js';
+
+const FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const MAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
+let token = null;
+let expires = 0;
+let granted = new Set();
+let account = '';
+
+export const configured = () => Boolean(CONFIG.clientId);
+export const signedIn = () => Boolean(token) && Date.now() < expires;
+export const currentAccount = () => account;
+export const canMail = () => signedIn() && granted.has(MAIL_SCOPE);
+
+function loadGis() {
+  if (window.google?.accounts?.oauth2) return Promise.resolve();
+  return new Promise((ok, no) => {
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.onload = ok;
+    s.onerror = () => no(new Error('구글 로그인 화면을 불러오지 못했습니다.'));
+    document.head.append(s);
+  });
+}
+/** 로그인 창이 팝업 차단에 걸리지 않도록 미리 불러 둡니다. */
+export const warmUp = () => (configured() ? loadGis() : Promise.resolve());
+
+async function requestToken(scope) {
+  await loadGis();
+  const r = await new Promise((ok, no) => {
+    window.google.accounts.oauth2.initTokenClient({
+      client_id: CONFIG.clientId, scope, login_hint: account || undefined, callback: ok,
+      error_callback: (e) => no(new Error(e.type === 'popup_closed' ? '로그인 창이 닫혔습니다.' : '로그인 창을 열지 못했습니다. 팝업 차단을 풀어 주세요.')),
+    }).requestAccessToken();
+  });
+  if (r.error) throw new Error('구글 로그인을 마치지 못했습니다.');
+  const scopes = new Set(r.scope.split(' '));
+  if (!scope.split(' ').every((s) => scopes.has(s))) throw new Error('구글 화면에서 권한 칸에 체크해 주세요.');
+  const before = account;
+  token = r.access_token;
+  expires = Date.now() + (Number(r.expires_in) - 60) * 1000;
+  granted = scopes;
+  account = (await api('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)')).user.emailAddress;
+  if (before && before !== account) {
+    signOut();
+    throw new Error('처음과 다른 구글 계정입니다. 다시 로그인해 주세요.');
+  }
+}
+export const signIn = () => requestToken(FILE_SCOPE);
+export const allowMail = () => requestToken(`${FILE_SCOPE} ${MAIL_SCOPE}`);
+
+export function signOut() {
+  if (token) window.google?.accounts?.oauth2?.revoke?.(token);
+  token = null; expires = 0; granted = new Set(); account = '';
+}
+
+export class ApiError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+export async function api(url, { method = 'GET', json, body, type, as = 'json' } = {}) {
+  if (!signedIn()) { token = null; throw new ApiError(401, '로그인 시간이 끝났습니다. 다시 로그인해 주세요.'); }
+  const headers = { Authorization: `Bearer ${token}` };
+  if (json) { body = JSON.stringify(json); headers['Content-Type'] = 'application/json'; } else if (type) headers['Content-Type'] = type;
+  let r;
+  try { r = await fetch(url, { method, headers, body, referrerPolicy: 'no-referrer' }); } catch { throw new ApiError(0, '인터넷 연결이 끊겼습니다.'); }
+  if (r.status === 401) { token = null; throw new ApiError(401, '로그인 시간이 끝났습니다. 다시 로그인해 주세요.'); }
+  if (!r.ok) {
+    const e = await r.json().catch(() => null);
+    throw new ApiError(r.status, `구글 오류 ${r.status}: ${e?.error?.message || '알 수 없는 오류'}`);
+  }
+  return as === 'blob' ? r.blob() : r.status === 204 ? null : r.json();
+}
+
+// ---- 드라이브: 이 프로그램이 만든 파일만 보입니다 (drive.file 권한)
+const DRIVE = 'https://www.googleapis.com/drive/v3/files';
+const FOLDER = 'application/vnd.google-apps.folder';
+
+export async function findByRole(role) {
+  const q = `appProperties has { key='kosinCert' and value='${role}' } and trashed=false`;
+  const r = await api(`${DRIVE}?${new URLSearchParams({ q, orderBy: 'createdTime', fields: 'files(id,name,mimeType,webViewLink,modifiedTime)' })}`);
+  return r.files[0] || null;
+}
+export async function ensureFolder(role, name, parent) {
+  const found = await findByRole(role);
+  if (found) return found.id;
+  return (await api(`${DRIVE}?fields=id`, { method: 'POST', json: { name, mimeType: FOLDER, appProperties: { kosinCert: role }, ...(parent ? { parents: [parent] } : {}) } })).id;
+}
+export const rootFolder = () => ensureFolder('root', '증명서 발급(웹)');
+
+export async function upload({ name, blob, parent, role, replaceId }) {
+  const boundary = `b${crypto.randomUUID()}`;
+  const meta = replaceId ? { name } : { name, ...(parent ? { parents: [parent] } : {}), ...(role ? { appProperties: { kosinCert: role } } : {}) };
+  const body = new Blob([`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: ${blob.type}\r\n\r\n`, blob, `\r\n--${boundary}--`]);
+  return api(`https://www.googleapis.com/upload/drive/v3/files${replaceId ? `/${replaceId}` : ''}?uploadType=multipart&fields=id,name,webViewLink`,
+    { method: replaceId ? 'PATCH' : 'POST', body, type: `multipart/related; boundary=${boundary}` });
+}
+export async function saveAsset(role, name, blob) {
+  const old = await findByRole(role);
+  return upload({ name, blob, role, replaceId: old?.id, parent: old ? undefined : await rootFolder() });
+}
+export const download = (id) => api(`${DRIVE}/${encodeURIComponent(id)}?alt=media`, { as: 'blob' });

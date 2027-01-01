@@ -1,0 +1,147 @@
+// 모두 지어낸 이름과 번호입니다.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { serve, FakeGoogle } from './server.mjs';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const OUT = process.env.CERT_OUT;
+let server; let browser; let base;
+before(async () => { server = await serve(); base = `http://127.0.0.1:${server.address().port}/`; browser = await chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } }); if (OUT) await mkdir(OUT, { recursive: true }); });
+after(async () => { await browser.close(); server.close(); });
+
+const png = async (page, color) => Buffer.from(await page.evaluate((c) => { const k = document.createElement('canvas'); k.width = 200; k.height = 200; const x = k.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 200, 200); x.strokeStyle = c; x.lineWidth = 16; x.strokeRect(20, 20, 160, 160); return k.toDataURL('image/png').split(',')[1]; }, color), 'base64');
+const ADDRESS = `<meta http-equiv=Content-Type content='text/html; charset=utf-8'><table><tr>${['노회', '시찰', '교회명', '담임목사', '전화번호', '팩스', '우편번호', '주소', '섬기는 분', '직분1', '직분2', '휴대전화', '집전화', '우편번호', '주소'].map((h) => `<td>${h}</td>`).join('')}</tr>
+<tr><td>가나</td><td>동부</td><td>시험</td><td>홍길동</td><td>02-000-0000</td><td>02-000-0001(F)</td><td>00000</td><td>가나시 시험로 1</td><td>홍길동</td><td>담임목사</td><td>&nbsp;</td><td>010-0000-0000</td><td></td><td>00001</td><td>가나시 사택로 2</td></tr>
+<tr><td>가나</td><td>동부</td><td>시험</td><td>홍길동</td><td></td><td></td><td>00000</td><td>가나시 시험로 1</td><td>김장로</td><td>장로</td><td>시무장로</td><td>010-1111-1111</td><td></td><td>00001</td><td>비밀길 9</td></tr></table>`;
+const APPLY = '신청인 : 홍길동\n노회명 : 가나노회\n교회명 : 시험교회\n대표자성명 : 홍길동\n주민등록번호 : 800101-1234567\n신청증명서 : 소속, 대표자\n부수 : 각 1부\n용도 : 은행 제출\n수신방법 : 이메일\n이메일 : hong@example.com';
+
+async function open({ google = true } = {}) {
+  server.clientId = google ? 'test' : '';
+  const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 } });
+  const g = new FakeGoogle(); await g.attach(ctx);
+  ctx.setDefaultTimeout(8000);
+  const page = await ctx.newPage(); const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error' && /Content Security|Uncaught/.test(m.text())) errors.push(m.text()); });
+  page.on('dialog', (d) => d.accept());
+  await page.goto(base); await page.waitForSelector('#sheet svg');
+  return { ctx, g, page, errors };
+}
+const idle = (page, re) => page.waitForFunction((s) => document.body.style.cursor === '' && new RegExp(s).test(document.getElementById('notice').textContent), re.source);
+async function setup(page) {
+  await page.click('#login'); await page.waitForSelector('#ledgerCreate:visible');
+  await page.click('#ledgerCreate'); await idle(page, /만들었습니다/);
+  await page.fill('[name="set-총회장"]', '아무개'); await page.click('#saveSettings'); await idle(page, /저장했습니다/);
+  await page.setInputFiles('#fileLetterhead', { name: 'l.png', mimeType: 'image/png', buffer: await png(page, '#def') }); await idle(page, /드라이브에/);
+  await page.setInputFiles('#fileSeal', { name: 's.png', mimeType: 'image/png', buffer: await png(page, '#c33') }); await idle(page, /드라이브에/);
+  await page.setInputFiles('#fileAddress', { name: 'a.xls', mimeType: 'application/vnd.ms-excel', buffer: Buffer.from(ADDRESS) }); await idle(page, /1곳/);
+}
+async function fill(page) {
+  await page.click('[data-tab=make]'); await page.fill('#applyText', APPLY); await page.click('#readApply');
+  await page.click('.hit >> nth=0');
+}
+
+test('신청 글부터 발급, 이메일까지', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page);
+  const book = g.files.find((f) => f.appProperties?.kosinCert === 'address').data.toString();
+  assert.match(book, /홍길동/); assert.doesNotMatch(book, /김장로|비밀길|010-/);
+  await fill(page);
+  assert.doesNotMatch(await page.inputValue('#applyText'), /1234567/);
+  assert.equal(await page.inputValue('[name=churchAddr]'), '가나시 시험로 1');
+  // 다른 사람이 바로 앞에서 1번을 먼저 가져간 경우
+  g.onClaim = (id) => { g.marks.add(id); g.ledger.push([`2027-${String(id % 10000).padStart(4, '0')}`, ...Array(17).fill(''), 'other']); };
+  await page.click('#approve'); await idle(page, /2건을 발급/);
+  const year = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric' }).format(new Date());
+  const mine = g.ledger.slice(1).filter((r) => r[18] !== 'other');
+  assert.deepEqual(mine.map((r) => [r[0], r[2], r[6], r[11]]), [[`${year}-0002`, '소속', '800101 - 1******', '발급'], [`${year}-0003`, '대표자', '800101 - 1******', '발급']]);
+  assert.equal(g.mails.length, 0);
+  await page.click('text=이메일 보내기'); assert.equal(await page.inputValue('#mailTo'), 'hong@example.com');
+  await page.click('#mailSend'); await idle(page, /보냈습니다/);
+  assert.equal(g.mails.length, 1);
+  assert.match(g.mails[0], /^To: hong@example\.com\r\n/); assert.equal(g.mails[0].match(/application\/pdf/g).length, 2);
+  assert.equal(g.ledger.at(-1)[11], '발송');
+  assert.deepEqual(await page.evaluate(() => [window.__scopes, localStorage.length, sessionStorage.length]), [['https://www.googleapis.com/auth/drive.file', 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.send'], 0, 0]);
+  await page.click('[data-tab=ledger]'); await page.waitForSelector('#ledgerRows tr');
+  if (OUT) await page.screenshot({ path: `${OUT}/ledger.png` });
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('중간에 끊겨도 같은 번호로 이어서 발급하고, 전체 번호는 드라이브와 대장에 남지 않음', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page); await fill(page);
+  await page.click('#types >> text=대표자');
+  await page.check('#useFull'); await page.fill('#rrnFull', '800101-1234567');
+  const calls = await page.evaluate(() => { window.__t = []; const o = window.PDFLib.PDFPage.prototype.drawText; window.PDFLib.PDFPage.prototype.drawText = function f(s, x) { window.__t.push(s); return o.call(this, s, x); }; return 0; });
+  assert.equal(calls, 0);
+  g.failUpload = 1;
+  await page.click('#approve'); await idle(page, /이어서 발급/);
+  assert.equal(g.ledger[1][11], '작성중');
+  await page.click('#approve'); await idle(page, /1건을 발급/);
+  assert.equal(g.ledger.length, 2); assert.equal(g.ledger[1][11], '발급'); assert.equal(g.ledger[1][17], '전체 번호로 발급');
+  assert.doesNotMatch(JSON.stringify(g.ledger), /1234567/);
+  const drawn = await page.evaluate(() => window.__t.filter((s) => s.startsWith('주 민')));
+  assert.ok(drawn.some((s) => s.includes('1234567'))); // 내려받는 파일
+  const saved = g.files.find((f) => f.appProperties?.kosinCert?.startsWith('cert-'));
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('text=PDF 받기')]);
+  const { readFile } = await import('node:fs/promises');
+  assert.notDeepEqual(await readFile(await dl.path()), saved.data);
+  if (OUT) { await writeFile(`${OUT}/drive-masked.pdf`, saved.data); await dl.saveAs(`${OUT}/full.pdf`); }
+  await page.click('text=이메일 보내기'); assert.ok(await page.isVisible('#mailWarn'));
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('PDF에 들어가는 글자가 빠지지 않음', async () => {
+  const { ctx, page } = await open({ google: false });
+  // 부분 글꼴의 글자 위치가 짝수로 맞아야 모든 글자가 나옵니다.
+  const same = await page.evaluate(async () => {
+    const buf = new Uint8Array([...new Uint8Array(await (await fetch('fonts/NanumGothic.ttf')).arrayBuffer()), ...new Array(64).fill(0)]);
+    const font = window.fontkit.create(buf); const sub = font.createSubset();
+    const glyphs = font.layout('소속증명서 대한예수교장로회 고신총회 0123456789').glyphs; const ids = glyphs.map((g) => sub.includeGlyph(g.id));
+    const bytes = await new Promise((ok) => { const a = []; sub.encodeStream().on('data', (d) => a.push(...d)).on('end', () => ok(new Uint8Array([...a, ...new Array(64).fill(0)]))); });
+    const back = window.fontkit.create(bytes);
+    return glyphs.every((g, i) => g.path.toSVG() === back.getGlyph(ids[i]).path.toSVG());
+  });
+  assert.ok(same); await ctx.close();
+});
+
+test('로그인 없이 8종 초안 만들기', async () => {
+  const { ctx, page, errors } = await open({ google: false });
+  await page.click('[data-tab=settings]'); await page.fill('[name="set-총회장"]', '아무개'); await page.click('#saveSettings');
+  const seal = await png(page, '#c33');
+  const lh = process.env.CERT_LETTERHEAD || { name: 'l.png', mimeType: 'image/png', buffer: await png(page, '#def') };
+  await page.setInputFiles('#fileLetterhead', lh); await page.setInputFiles('#fileSeal', { name: 's.png', mimeType: 'image/png', buffer: seal }); await idle(page, /창을 닫을/);
+  await page.click('[data-tab=make]');
+  for (const t of ['재직', '대표자', '직인', '경력', '안수', '사례비', '사실']) await page.click(`#types >> text="${t}"`);
+  const v = { church: '시험', churchAddr: '가나시 시험구 시험로 1 (시험동)', name: '홍길동', addr: '가나시 사택로 2, 101동 202호', rrn: '8001011', presbytery: '가나', ordDate: '2001년 4월 10일', ordPresbytery: '가나', payYear: '2026', payAmount: '30,000,000', fact: '위 사람은 2010년부터 2020년까지 시험교회에서 시무하였으며, 교회 건축 위원회 위원으로 봉사하였습니다.' };
+  for (const [k, x] of Object.entries(v)) await page.fill(`[name=${k}]`, x);
+  await page.click('text=경력 줄 더하기');
+  const rows = await page.$$('.career'); const C = [['2001. 01. 01', '2010. 12. 31', '시험교회 부목사'], ['2011. 01. 01', '현재', '시험교회 담임목사']];
+  for (const [i, r] of rows.entries()) for (const [j, e] of (await r.$$('input')).entries()) await e.fill(C[i][j]);
+  await page.setInputFiles('#fields input[type=file]', { name: 'c.png', mimeType: 'image/png', buffer: seal }); await page.waitForTimeout(400);
+  for (const t of ['소속', '재직', '대표자', '직인', '경력', '안수', '사례비', '사실']) {
+    await page.click(`#previewTabs >> text="${t}"`); await page.waitForSelector(`svg[aria-label^="${t}"]`);
+    if (OUT && t === '경력') await page.screenshot({ path: `${OUT}/make.png`, fullPage: true });
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#draft')]);
+    assert.match(dl.suggestedFilename(), /^초안_/); if (OUT) await dl.saveAs(`${OUT}/${t}.pdf`);
+    await idle(page, /초안/);
+  }
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('북마클릿은 등록된 홈페이지에서 온 내용만 받음', async () => {
+  const { ctx, page } = await open();
+  const href = await page.getAttribute('#bookmarklet', 'href');
+  const port = server.address().port;
+  await ctx.route('http://evil.test/*', (r) => r.fulfill({ contentType: 'text/html', body: '<p>x</p>' }));
+  for (const [url, accepted] of [[`http://127.0.0.1:${port}/README.md`, true], ['http://evil.test/', false]]) {
+    if (accepted) await ctx.route(url, (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: `<div class="xe_content">${APPLY.replaceAll('\n', '<br>')}</div>` }));
+    const board = await ctx.newPage(); await board.goto(url);
+    const [app] = await Promise.all([ctx.waitForEvent('page'), board.evaluate((c) => { (0, eval)(c); }, decodeURIComponent(href.slice(11)))]);
+    await app.waitForSelector('#sheet svg');
+    if (!accepted) await board.evaluate(() => { const w = window.open('', 'kosinCert'); w.postMessage({ type: 'kosin-apply', text: '교회명 : 가짜' }, '*'); });
+    await app.waitForTimeout(500);
+    assert.equal(await app.inputValue('[name=church]'), accepted ? '시험교회' : ''); assert.doesNotMatch(app.url(), /시험|receive/);
+    await app.close();
+  }
+  await ctx.close();
+});

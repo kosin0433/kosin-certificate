@@ -1,0 +1,88 @@
+// 증명서 한 장을 '그리기 목록'으로 만듭니다. 화면 미리보기와 PDF가 같은 목록을 씁니다.
+// 좌표 단위는 pt, 왼쪽 위가 (0,0) 입니다.
+import { CERTS } from './certs.js';
+
+export const PAGE = { w: 595.28, h: 841.89 };
+const ROW = 19.474;
+const y = (row) => 246 + (row - 10) * ROW;
+const X = { left: 57.5, right: 537.5, top: 78, rule: 154.5, bottom: 736, label: 114.9, value: 185.9, label2: 380, value2: 453 };
+const SIZE = 10.34;
+
+/** 글을 폭에 맞춰 나눕니다. 띄어쓰기에서 먼저 나누고, 너무 긴 낱말은 글자에서 나눕니다. */
+export function wrap(text, width, size, bold, measure) {
+  const out = [];
+  for (const para of String(text).split('\n')) {
+    let line = '';
+    for (const word of para.split(/(?<= )/)) {
+      if (measure(line + word.trimEnd(), size, bold) <= width) { line += word; continue; }
+      if (line.trim()) out.push(line.trimEnd());
+      line = '';
+      for (const ch of word) {
+        if (line && measure(line + ch, size, bold) > width) { out.push(line); line = ''; }
+        line += ch;
+      }
+    }
+    out.push(line.trimEnd());
+  }
+  return out;
+}
+
+/**
+ * @param type 종류, @param d prepare() 결과
+ * @param o {number, date: Date, president, measure, images:{letterhead,seal,churchSeal}}
+ */
+export function layout(type, d, o) {
+  const c = CERTS[type];
+  const ops = [];
+  const overflow = [];
+  const text = (s, x, yy, opt = {}) => s && ops.push({ t: 'text', s, x, y: yy, size: SIZE, bold: false, align: 'left', ...opt });
+  const line = (x1, y1, x2, y2) => ops.push({ t: 'line', x1, y1, x2, y2 });
+  const mid = PAGE.w / 2;
+
+  if (o.images.letterhead) ops.push({ t: 'image', name: 'letterhead', x: 0, y: 0, w: PAGE.w, h: PAGE.h });
+  line(X.left, X.top, X.right, X.top); line(X.left, X.bottom, X.right, X.bottom);
+  line(X.left, X.top, X.left, X.bottom); line(X.right, X.top, X.right, X.bottom);
+  line(X.left, X.rule, X.right, X.rule);
+
+  text(c.title, mid, 123.5, { size: 21.6, bold: true, align: 'center' });
+  text('증  제', 71.2, 187.6, { bold: true });
+  text(`${o.number ? o.number.replace('-', ' - ') : '(승인하면 번호가 붙습니다)'}${o.number ? ' 호' : ''}`, X.label, 187.6);
+
+  const put = (s, x, yy, right, maxLines = 1) => {
+    let size = SIZE;
+    let lines = wrap(s, right - x, size, false, o.measure);
+    while (lines.length > maxLines && size > 7.5) { size -= 0.25; lines = wrap(s, right - x, size, false, o.measure); }
+    if (lines.length > maxLines) overflow.push(s);
+    lines.slice(0, maxLines).forEach((l, i) => text(l, x, yy + i * size * 1.6, { size }));
+  };
+  for (const r of c.rows(d)) {
+    const yy = y(r.row);
+    if (r.full) { text(r.full, X.label, yy, { bold: true }); continue; }
+    if (r.career) {
+      text(r.career.from, X.label, yy); text('~', 190, yy, { align: 'center' }); text(r.career.to, 203, yy);
+      text('/', 285, yy, { align: 'center' }); put(r.career.what, 300, yy, X.right - 12);
+      continue;
+    }
+    text(r.label, X.label, yy, { bold: true });
+    if (r.value) put(r.value, X.value, yy, r.label2 ? (r.x2 || X.label2) - 8 : X.right - 12, r.maxLines);
+    if (r.label2) text(r.label2, r.x2 || X.label2, yy, { bold: true });
+    if (r.value2) text(r.value2, X.value2, yy);
+  }
+
+  if (c.churchSeal) {
+    const b = { x1: 235, x2: 396, y1: 206, y2: 315 };
+    line(b.x1, b.y1, b.x2, b.y1); line(b.x1, b.y2, b.x2, b.y2); line(b.x1, b.y1, b.x1, b.y2); line(b.x2, b.y1, b.x2, b.y2);
+    if (o.images.churchSeal) ops.push({ t: 'image', name: 'churchSeal', x: 265.5, y: 210.5, w: 100, h: 100, fit: true, multiply: true });
+  }
+
+  const st = c.statement(d);
+  const lines = wrap(st.text, 400, 12.23, true, o.measure);
+  lines.forEach((l, i) => text(l, mid, y(st.row) + 10.4 + i * 20, { size: 12.23, bold: true, align: 'center' }));
+
+  const dy = y(c.dateRow || 28);
+  const t = o.date;
+  text(`${t.getFullYear()}   년       ${t.getMonth() + 1}   월       ${t.getDate()}   일`, mid + 14, dy, { bold: true, align: 'center' });
+  text(`대 한 예 수 교 장 로 회 고 신 총 회   총 회 장   ${[...(o.president || '').replace(/\s/g, '')].join('  ')}   인`, 462, 691, { size: 14.1, bold: true, align: 'right' });
+  if (o.images.seal) ops.push({ t: 'image', name: 'seal', x: 437, y: 649, w: 84, h: 84, fit: true, multiply: true });
+  return { ops, overflow };
+}
