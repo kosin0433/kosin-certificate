@@ -24,16 +24,12 @@ let removed = new Set(); // 지운 글의 주소. 내용은 두지 않으며, �
 let turn = Promise.resolve(); // 저장은 한 번에 하나씩
 const inTurn = (fn) => { const p = turn.then(fn); turn = p.catch(() => {}); return p; };
 const serial = (x) => Number(x.source.match(/(\d+)\D*$/)?.[1]) || 0;
-const merge = (old, add) => { // 새로 읽은 것에 글 번호가 없으면 전에 읽은 번호를 둡니다.
+const merge = (old, add) => { // 새로 온 것에 번호나 내용이 없으면(제목만 온 경우) 전에 읽은 것을 둡니다.
   const map = new Map(old.map((x) => [x.source, x]));
-  for (const x of add) map.set(x.source, { ...x, no: x.no || map.get(x.source)?.no || '' });
+  for (const x of add) { const was = map.get(x.source); map.set(x.source, { ...x, no: x.no || was?.no || '', text: x.text || was?.text || '', title: x.title || was?.title || '', when: x.when || was?.when || '' }); }
   return [...map.values()].filter((x) => !removed.has(x.source)).sort((a, b) => serial(b) - serial(a)); // 새 글이 위
 };
 export const boardList = () => merge(board, waiting);
-/** 신청함에 있거나 지운 글의 번호. 불러올 때 이 글들은 다시 읽지 않습니다. */
-export const knownPosts = () => [...new Set([...removed, ...boardList().map((x) => x.source)])].map((u) => u.match(/(\d+)\D*$/)?.[1]).filter(Boolean);
-/** 이미 있는 글에 빠져 있던 게시판 번호를 채웁니다. */
-export const addNumbers = (old) => { const no = new Map(old.filter((x) => x.no).map((x) => [x.source, x.no])); addBoard(boardList().filter((x) => no.has(x.source) && x.no !== no.get(x.source)).map((x) => ({ ...x, no: no.get(x.source) }))); };
 export const addBoard = (items) => { waiting = merge(waiting, items); };
 const readBoard = async () => { removed = new Set(await readJson('inbox-hidden')); board = await readJson('inbox-board'); };
 /** 드라이브의 것을 다시 읽어 합칩니다. 저장하지 못하면 이 창에는 그대로 남습니다. */

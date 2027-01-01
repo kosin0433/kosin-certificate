@@ -1,12 +1,13 @@
 // 게시판 북마크가 부르는 프로그램. kosin.org 화면 안에서 돕니다.
-// 글을 연 화면이면 그 글 하나를, 목록 화면이면 지금 보이는 한 쪽에서 신청함에 아직 없는 글만 읽어 증명서 창으로 보냅니다.
-// 홈페이지에 부담을 주지 않게 한 번에 하나씩 사이를 두고 읽고, 막히거나 오류가 나면 바로 멈춥니다.
+// 글을 연 화면이면 그 글 하나를 보냅니다. 목록 화면이면 보이는 제목만 보냅니다. 둘 다 이미 열린 화면에서 읽으므로 홈페이지에 새로 접속하지 않습니다.
+// 글 내용은 증명서 창에서 사람이 고른 것만, 하나씩 쉬어 가며 읽습니다. 막히거나 오류가 나면 바로 멈춥니다.
 // 읽기만 하며, 로그인한 사람이 볼 수 있는 글만 읽힙니다. 이 파일을 고치면 북마크를 다시 만들지 않아도 바로 반영됩니다.
-const PAUSE = 1500; // 글과 글 사이에 쉬는 시간(밀리초)
-const LIST_OPEN = false; // 홈페이지가 접속을 막아 목록에서 한꺼번에 읽기를 멈춰 둠. 글을 연 화면에서는 새로 접속하지 않으므로 그대로 됩니다.
-let running = null; // 읽는 중인 증명서 창. 북마크를 거듭 눌러도 겹쳐 읽지 않습니다.
+const PAUSE = 3000; // 글과 글 사이에 쉬는 시간(밀리초)
+const MOST = 10; // 한 번에 읽는 글 수. 홈페이지가 짧은 시간에 많이 읽는 것을 막은 일이 있음(2027-01-02)
+let off = null; // 북마크를 거듭 누르면 앞의 것은 더 읽지 않습니다.
+let last = 0; // 마지막으로 읽은 때
 /** w: 증명서 창, O: 그 창의 주소, asked: 그 창이 준비되면 끝나는 약속 */
-export function collect(w, O, asked, pause = PAUSE) {
+export function collect(w, O, asked) {
   const text = (n) => {
     if (n.nodeType === 3) return n.data.replace(/\s+/g, ' ');
     if (n.nodeType !== 1 || /^(SCRIPT|STYLE|BUTTON|SELECT|TEXTAREA)$/.test(n.tagName)) return '';
@@ -41,36 +42,33 @@ export function collect(w, O, asked, pause = PAUSE) {
     };
     const list = rows();
     if (!list.length) return send(single());
-    if (!LIST_OPEN) return send({ type: 'kosin-list', start: true, more: false, failed: 0, paused: true, items: [] });
-    if (running && !running.closed) return;
-    running = w;
-    try {
-      const known = new Set(await ask()); const fresh = list.filter((x) => !known.has(String(srl(x.url))));
-      const old = list.filter((x) => !fresh.includes(x)).map((x) => ({ url: x.url, no: x.no })); // 이미 있는 글은 다시 읽지 않고 번호만 알림
-      let items = []; let failed = 0; let blank = 0; let stopped = ''; let start = true;
-      const flush = (more) => { send({ type: 'kosin-list', start, more, failed, stopped, old: start ? old : [], left: more ? 0 : fresh.length - done, items }); items = []; failed = 0; start = false; };
-      let done = 0;
-      for (const x of fresh) {
-        if (w.closed) return;
-        if (done) await new Promise((k) => { setTimeout(k, pause); });
-        try { x.text = read(await get(x.url)); } catch (e) { stopped = e.message; failed += 1; break; }
-        done += 1;
-        if (x.text) { items.push(x); blank = 0; } else { failed += 1; blank += 1; if (blank > 1) { stopped = '빈 화면'; break; } } // 막는 화면일 수 있음
-        if (items.length === 5 && done < fresh.length) flush(true);
-      }
-      flush(false);
-    } finally { running = null; }
+    send({ type: 'kosin-list', items: list });
+    off?.(); let on = true; let busy = false;
+    const order = (e) => {
+      if (e.origin !== O || e.source !== w || e.data?.type !== 'kosin-read' || busy) return;
+      const want = new Set(e.data.urls); busy = true;
+      fetchSome(list.filter((x) => want.has(x.url)).slice(0, MOST), () => on && !w.closed).finally(() => { busy = false; });
+    };
+    addEventListener('message', order); off = () => { on = false; removeEventListener('message', order); };
+  };
+  const fetchSome = async (todo, alive) => {
+    let blank = 0; let stopped = ''; const tell = (items, left) => send({ type: 'kosin-posts', items, left, stopped });
+    if (!todo.length) { tell([], 0); return; }
+    for (const [i, x] of todo.entries()) {
+      const rest = last + PAUSE - Date.now(); if (rest > 0) await new Promise((k) => { setTimeout(k, rest); });
+      if (!alive()) return;
+      let t = '';
+      try { t = read(await get(x.url)); } catch (e) { stopped = e.message; } finally { last = Date.now(); }
+      blank = t ? 0 : blank + 1; if (!stopped && blank > 1) stopped = '빈 화면'; // 막는 화면일 수 있음
+      tell([{ ...x, text: t }], todo.length - i - 1);
+      if (stopped) return;
+    }
   };
   const get = async (u) => {
     const q = await fetch(u, { credentials: 'same-origin', signal: AbortSignal.timeout(20000) }).catch(() => { throw new Error('연결 안 됨'); });
     if (!q.ok) throw new Error(`오류 ${q.status}`);
     return new DOMParser().parseFromString(await q.text(), 'text/html');
   };
-  /** 신청함에 이미 있거나 지운 글의 번호를 증명서 창에 물어봅니다. */
-  const ask = () => new Promise((k) => {
-    addEventListener('message', (e) => { if (e.origin === O && e.source === w && e.data?.type === 'kosin-known') k(e.data.ids); });
-    asked.then(() => { w.postMessage({ type: 'kosin-ask' }, O); setTimeout(() => k([]), 25000); });
-  });
   const box = []; let ready = false;
   const send = (m) => { if (ready) w.postMessage(m, O); else box.push(m); };
   asked.then(() => { ready = true; box.splice(0).forEach(send); });

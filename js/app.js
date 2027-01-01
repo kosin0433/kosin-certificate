@@ -655,7 +655,8 @@ const mailRow = (r) => run('PDF를 가져오는 중입니다.', async () => {
 });
 
 // ---------------------------------------------------------------- 신청함
-S.picked = new Set();
+S.picked = new Set(); S.reader = null; S.reading = null;
+const READ_MOST = 10; // 한 번에 읽는 게시판 글 수. js/collect.js 의 MOST 와 같게 둡니다.
 async function loadInbox() {
   if (!G.signedIn()) { drawInbox(); return; }
   await loadRows(); await Inbox.loadManual(); await Inbox.syncBoard();
@@ -666,22 +667,24 @@ function drawInbox() {
   const all = [...Inbox.manualList(), ...Inbox.boardList()].map((x) => ({ ...x, a: parseApplication(x.text), done: S.rows.filter((r) => r.신청글 === x.source && !['취소', '작성중'].includes(r.상태)).map((r) => r.발급번호) }));
   const list = all.filter((x) => !$('inboxNew').checked || !x.done.length);
   S.shownInbox = list.map((x) => x.source); S.picked = new Set(S.shownInbox.filter((k) => S.picked.has(k))); // 보이지 않는 것은 지워지지 않게
-  $('inboxHint').textContent = ['게시판 신청은 kosin.org의 증명서신청 목록에서 북마크를 누르면 여기로 들어옵니다.',
+  $('inboxHint').textContent = ['kosin.org의 증명서신청 목록에서 북마크를 누르면 제목이 들어옵니다. 읽을 글을 체크해 읽어 오세요. 한 번에 10건까지 하나씩 천천히 읽습니다.',
     all.length ? `신청 ${all.length}건 가운데 ${list.length}건을 보여 줍니다.` : '아직 불러온 신청이 없습니다.'].join('\n');
   const b = (t, f) => el('button', { type: 'button', textContent: t, onclick: f });
   $('inboxRows').replaceChildren(...list.map((x) => el('tr', {},
     ...[when(x.when).replace(/^(\d{4})-(\d\d)-(\d\d)/, '$1.$2.$3') + (x.manual ? ' 넣음' : ''), x.by ? `${x.kind} (${x.by})` : x.no ? `${x.kind} ${x.no}번` : x.kind, x.a.to || x.title || '', x.a.church || '', x.a.name || '', x.a.types.join(', '), x.a.methods.join(', '),
-      x.done.length ? '발급 완료' : '새 신청'].map((v, i) => {
+      !x.text ? `읽기 전${x.replied ? ' (댓글 있음)' : ''}` : x.done.length ? '발급 완료' : '새 신청'].map((v, i) => {
       const td = el('td', { textContent: v }); td.dataset.name = ['받은 때', '어디서', '신청인', '교회', '성명', '증명서', '받는 방법', '상태'][i];
       if (i === 7 && x.done.length) { td.title = `${x.done.join(', ')}호`; td.className = 'done'; }
       if (i === 0) { const c = el('input', { type: 'checkbox', checked: S.picked.has(x.source), onchange: () => { if (c.checked) S.picked.add(x.source); else S.picked.delete(x.source); syncPicked(); } }); c.setAttribute('aria-label', `${x.a.church || ''} ${x.a.name || ''} 신청 고르기`); td.prepend(c); }
       return td;
     }),
-    el('td', {}, b('이 신청으로 만들기', () => fillFrom(x.text, x.source)), ...(x.manual ? [b('고치기', () => openManual(x))] : []), b('지우기', () => removeInbox([x.source], [x.a.church, x.a.name].filter(Boolean).join(' ')))))));
+    el('td', {}, x.text ? b('이 신청으로 만들기', () => fillFrom(x.text, x.source)) : b('글 읽어 오기', () => readPosts([x.source])), ...(x.manual ? [b('고치기', () => openManual(x))] : []), b('지우기', () => removeInbox([x.source], [x.a.church, x.a.name].filter(Boolean).join(' ')))))));
   syncPicked();
 }
+const pickedUnread = () => Inbox.boardList().filter((x) => !x.text && S.picked.has(x.source)).map((x) => x.source);
 function syncPicked() {
-  const n = S.picked.size; const total = S.shownInbox.length;
+  const n = S.picked.size; const total = S.shownInbox.length; const unread = pickedUnread().length;
+  $('inboxRead').disabled = !unread || Boolean(S.reading); $('inboxRead').textContent = S.reading ? '읽는 중입니다' : unread ? `고른 글 ${Math.min(unread, READ_MOST)}건 읽어 오기` : '고른 글 읽어 오기';
   $('inboxDelete').disabled = !n; $('inboxDelete').textContent = n ? `고른 신청 ${n}건 지우기` : '고른 신청 지우기';
   $('inboxPick').checked = Boolean(n) && n === total; $('inboxPick').indeterminate = n > 0 && n < total; $('inboxPick').disabled = !total;
 }
@@ -737,21 +740,37 @@ async function saveManual() {
     $('manualDialog').close(); drawInbox(); notice(old ? '신청을 고쳤습니다.' : '신청함에 넣었습니다.');
   } catch (e) { $('manualError').textContent = `저장하지 못했습니다. ${e.message}`; } finally { $('manualSave').disabled = false; }
 }
-/** 게시판 글은 한 쪽씩 나누어 옵니다. 앞서 불러온 신청에 더합니다. */
-async function receiveList(items, { failed, start, more, oldMark, stopped, left, old, paused }) {
-  if (paused) { showTab('inbox'); notice('홈페이지가 접속을 막는 일이 있어, 목록에서 한꺼번에 불러오기를 잠시 멈췄습니다. 지금은 아무 글도 읽지 않았습니다. 급한 신청은 그 글을 연 화면에서 북마크를 눌러 주세요.', true); return; }
-  if (start) S.got = { n: 0, failed: 0 };
-  const got = S.got; got.n += items.length; got.failed += failed; got.noNumber = items.length ? items.every((x) => !x.no) : got.noNumber;
-  Inbox.addBoard(items); Inbox.addNumbers(old); got.old = (got.old || 0) + old.length;
-  if (start) showTab('inbox'); else drawInbox();
-  const say = (extra = '', bad = false) => notice([
-    got.n ? `게시판에서 새 신청 ${got.n}건을 가져왔습니다.` : got.old && !got.failed ? '새로 올라온 신청이 없습니다.' : got.failed ? '' : '게시판에서 신청 글을 읽지 못했습니다. 증명서신청 목록 화면에서 북마크를 눌러 주세요.',
-    more ? '나머지를 천천히 읽는 중입니다. 게시판 창을 닫지 말아 주세요.' : '',
-    stopped ? `홈페이지가 답하지 않아(${stopped}) 바로 멈췄습니다. 남은 ${left}건은 한참 뒤에 다시 불러와 주세요.` : got.failed ? `${got.failed}건은 읽지 못했습니다.` : '', extra,
-    more || !got.noNumber ? '' : oldMark ? '게시판 번호는 예전 북마크라서 오지 않았습니다. 설정에서 북마크를 다시 끌어다 놓아 주세요.' : '게시판 번호는 목록에서 찾지 못했습니다.'].filter(Boolean).join(' '), got.failed > 0 || (!got.n && !got.old) || bad);
-  say();
-  if (!G.signedIn()) { if (got.n && !more) say('로그인하면 드라이브에 저장되어 계속 남습니다.'); return; }
-  try { await Inbox.syncBoard(); drawInbox(); } catch (e) { say(`드라이브에 저장하지 못했습니다. 「새로 불러오기」를 눌러 주세요. ${e.message}`, true); }
+/** 게시판 목록에서는 제목만 옵니다. 홈페이지가 막지 않도록 내용은 고른 글만 읽습니다. */
+const saveBoard = async () => { if (G.signedIn()) try { await Inbox.syncBoard(); } catch (e) { notice(`드라이브에 저장하지 못했습니다. 「새로 불러오기」를 눌러 주세요. ${e.message}`, true); } drawInbox(); };
+async function receiveList(items, { old, open, ask }) {
+  S.reader = { open, ask, urls: new Set(items.map((x) => x.source)) }; S.reading = null; showTab('inbox');
+  await borrowed; if (G.signedIn()) await Inbox.syncBoard().catch(() => {}); // 드라이브의 신청함을 먼저 읽어야 이미 있거나 지운 글을 압니다
+  const have = new Set(Inbox.boardList().map((x) => x.source)); Inbox.addBoard(items);
+  const now = Inbox.boardList().filter((x) => S.reader.urls.has(x.source)); const fresh = now.filter((x) => !have.has(x.source)).length;
+  if (old) notice('예전 북마크는 글을 한꺼번에 많이 읽어 홈페이지가 막을 수 있습니다. 예전 북마크를 지우고, 설정에서 새 북마크를 끌어다 놓아 주세요.', true);
+  else notice([`게시판 목록에서 제목 ${now.length}건을 가져왔습니다.`, fresh ? '' : '새로 올라온 글은 없습니다.', now.some((x) => !x.text) ? '읽을 글을 체크하고 「고른 글 읽어 오기」를 눌러 주세요. 게시판 창은 닫지 말아 주세요.' : '', now.length && now.every((x) => !x.no) ? '게시판 번호는 목록에서 찾지 못했습니다.' : ''].filter(Boolean).join(' '));
+  await saveBoard();
+}
+function readPosts(sources) {
+  const can = S.reader?.open(); const urls = sources.filter((u) => S.reader?.urls.has(u)).slice(0, READ_MOST);
+  if (S.reading) { notice('앞서 고른 글을 아직 읽는 중입니다.', true); return; }
+  if (!can || !urls.length) { notice('이 글이 보이는 게시판 목록을 열고 북마크를 다시 눌러 주세요. 그다음에 읽을 수 있습니다.', true); return; }
+  S.reading = { n: 0, all: urls.length, skipped: sources.length - urls.length }; S.reader.ask(urls); drawInbox();
+  notice(`글 ${urls.length}건을 하나씩 천천히 읽는 중입니다. 게시판 창을 닫지 말아 주세요.`);
+}
+function receivePosts(items, { left, stopped }) {
+  const got = items.filter((x) => x.text); const job = S.reading || { n: 0, all: items.length + left, skipped: 0 };
+  job.n += got.length; Inbox.addBoard(got); for (const x of got) S.picked.delete(x.source);
+  if (stopped || !left) S.reading = null;
+  if (stopped) notice(`홈페이지가 답하지 않아(${stopped}) 바로 멈췄습니다. ${job.n}건은 읽었습니다. 잇달아 누르지 말고 한참 뒤에 다시 해 주세요.`, true);
+  else if (left) notice(`글을 천천히 읽는 중입니다. ${job.all}건 가운데 ${job.all - left}건을 마쳤습니다.`);
+  else notice([`글 ${job.n}건을 읽었습니다.`, job.n < job.all ? `${job.all - job.n}건은 내용을 찾지 못했습니다.` : '', job.skipped ? `한 번에 ${READ_MOST}건까지, 지금 연 목록의 글만 읽습니다. 나머지는 잠시 뒤에 해 주세요.` : ''].filter(Boolean).join(' '), job.n < job.all);
+  if (stopped || !left) saveBoard(); else drawInbox();
+}
+/** 글 하나를 연 화면에서 누른 경우. 신청함에 제목만 있던 글이면 내용도 채워 둡니다. */
+function receiveOne(raw, url) {
+  const x = Inbox.boardList().find((y) => y.source === url); if (x && !x.text) { Inbox.addBoard([{ ...x, text: hideRrn(raw) }]); if (G.signedIn()) Inbox.syncBoard().catch(() => {}); }
+  fillFrom(raw, url);
 }
 
 // ---------------------------------------------------------------- 설정
@@ -838,7 +857,7 @@ $('rrnFull').oninput = () => {
 $('certNo').oninput = later; $('draft').onclick = draftPdf; $('approve').onclick = approve; $('reset').onclick = reset;
 $('manualAdd').onclick = () => openManual(); $('manualSave').onclick = saveManual; $('manualRead').onclick = readManual;
 $('inboxReload').onclick = () => run('신청을 불러오는 중입니다.', loadInbox); $('inboxNew').onchange = drawInbox;
-$('inboxPick').onchange = (e) => { S.picked = new Set(e.target.checked ? S.shownInbox : []); drawInbox(); }; $('inboxDelete').onclick = () => removeInbox([...S.picked]);
+$('inboxPick').onchange = (e) => { S.picked = new Set(e.target.checked ? S.shownInbox : []); drawInbox(); }; $('inboxRead').onclick = () => readPosts(pickedUnread()); $('inboxDelete').onclick = () => removeInbox([...S.picked]);
 $('ledgerReload').onclick = () => run('', loadRows);
 $('ledgerLabels').onclick = () => run('', async () => { await loadRows(); openLabels(pendingLabels([...S.rows].reverse().filter((r) => ['발급', '일부 발송'].includes(r.상태) && remaining(r).includes('우편')))); });
  $('ledgerQuery').oninput = drawRows;
@@ -858,15 +877,11 @@ $('bookmarklet').onclick = (e) => { e.preventDefault(); notice('누르지 말고
 window.addEventListener('beforeunload', (e) => { if (S.busy || S.jobs.some((j) => !j.done)) e.preventDefault(); });
 
 syncLogin(); drawState(); drawVault(); drawSettings(); drawTypes(); drawFields(); draw();
-const askKnown = async () => { // 로그인을 이어받고 드라이브의 신청함까지 읽은 뒤에 답함
-  try { await borrowed; if (G.signedIn()) await Inbox.syncBoard(); } catch { /* 못 읽으면 이 창에 있는 것만 */ }
-  return Inbox.knownPosts();
-};
 const borrowed = G.borrow(() => { // 다른 창에서 로그아웃함: 발급하던 중이 아니면 이 창의 자료도 지웁니다.
   if (!S.busy && S.jobs.every((j) => j.done)) { window.location.reload(); return; }
   Vault.lock(); S.keep = null; clearFull(); syncLogin(); drawState(); drawVault(); notice('다른 창에서 로그아웃했습니다. 다시 로그인해 주세요.', true);
 });
-listen(fillFrom, receiveList, askKnown);
+listen(receiveOne, receiveList, receivePosts);
 borrowed.then((ok) => ok && !S.busy && run('', async () => {
   syncLogin(); await loadAll();
   return $('notice').textContent || '열려 있는 창의 로그인을 이어받았습니다.';
