@@ -448,7 +448,7 @@ test('로그인 없이 8종 초안 만들기', async () => {
   await page.click('[data-tab=settings]'); await page.fill('[name="set-총회장"]', '아무개'); await page.click('#saveSettings');
   const seal = await png(page, '#c33');
   const lh = process.env.CERT_LETTERHEAD || { name: 'l.png', mimeType: 'image/png', buffer: await png(page, '#def') };
-  await page.setInputFiles('#fileLetterhead', lh); await page.setInputFiles('#fileSeal', { name: 's.png', mimeType: 'image/png', buffer: seal }); await idle(page, /창을 닫을/);
+  await page.setInputFiles('#fileLetterhead', lh); await page.setInputFiles('#fileSeal', process.env.CERT_SEAL || { name: 's.png', mimeType: 'image/png', buffer: seal }); await idle(page, /창을 닫을/);
   await page.click('[data-tab=make]');
   for (const t of ['재직', '대표자', '직인', '경력', '안수', '사례비', '사실']) await page.click(`#types >> text="${t}"`);
   const v = { church: '시험', churchAddr: '가나시 시험구 시험로 1 (시험동)', name: '홍길동', addr: '가나시 사택로 2, 101동 202호', rrn: '8001011', presbytery: '가나', ordDate: '2001년 4월 10일', ordPresbytery: '가나', payYear: '2026', payAmount: '30,000,000', fact: '위 사람은 2010년부터 2020년까지 시험교회에서 시무하였으며, 교회 건축 위원회 위원으로 봉사하였습니다.' };
@@ -459,6 +459,8 @@ test('로그인 없이 8종 초안 만들기', async () => {
   await page.setInputFiles('#fields input[type=file]', { name: 'c.png', mimeType: 'image/png', buffer: seal }); await page.waitForTimeout(400);
   for (const t of ['소속', '재직', '대표자', '직인', '경력', '안수', '사례비', '사실']) {
     await page.click(`#previewTabs >> text="${t}"`); await page.waitForSelector(`svg[aria-label^="${t}"]`);
+    const at = await page.evaluate(() => { const im = [...document.querySelectorAll('#sheet image.multiply')].pop(); const n = (e, k) => Number(e.getAttribute(k)); return { top: n(im, 'y'), end: n(im, 'y') + n(im, 'height'), frame: Math.max(...[...document.querySelectorAll('#sheet line')].map((l) => n(l, 'y2'))) }; });
+    assert.ok(at.top >= 678 && at.end < at.frame && at.frame < 780, `${t} 직인은 레터지의 흰 띠와 테두리 안에 ${JSON.stringify(at)}`);
     if (OUT && t === '경력') await page.screenshot({ path: `${OUT}/make.png`, fullPage: true });
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#draft')]);
     assert.match(dl.suggestedFilename(), /^초안_/); if (OUT) await dl.saveAs(`${OUT}/${t}.pdf`);
@@ -507,4 +509,49 @@ test('같은 게시판 글은 주소 모양이 달라도 한 줄', async () => {
     I.addBoard([x('https://kosin.org/board_A/123', { text: '교회명 : 가', no: '7' }), x('https://kosin.org/board_A/124')]); I.addBoard([x('https://www.kosin.org/board_A/123', { text: '교회명 : 나' }), x('https://kosin.org/index.php?mid=board_A&document_srl=124', { no: '8' })]);
     return I.boardList().map((y) => [y.source, y.text, y.no]); });
   assert.deepEqual(got, [['https://kosin.org/board_A/124', '', '8'], ['https://kosin.org/board_A/123', '교회명 : 나', '7']]); assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('A4 용지에 찍어 스캔한 직인을 찾아 잘라내고 실제 크기로 찍음', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page);
+  // 가로세로 24mm 직인을 왼쪽으로 3도 기울여 찍은 A4(150dpi). 종이는 누르스름하고 검은 글씨와 먼지가 있음
+  const scan = (o) => page.evaluate(async ({ type, red, pdf, turn, empty }) => {
+    const dot = 150 / 25.4; const c = Object.assign(document.createElement('canvas'), { width: Math.round(210 * dot), height: Math.round(297 * dot) }); const x = c.getContext('2d');
+    x.fillStyle = '#f4f0e6'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#222'; x.font = '30px sans-serif'; x.fillText('시험교회 직인', 200, 200); x.fillRect(900, 1500, 3, 3);
+    if (!empty) { x.save(); x.translate(80 * dot, 120 * dot); x.rotate((-3 * Math.PI) / 180); x.scale(dot, dot); x.strokeStyle = red ? '#c23b46' : '#333'; x.lineWidth = 1; x.strokeRect(-11.5, -11.5, 23, 23); x.strokeRect(-7, -7, 5, 14); x.strokeRect(1, -7, 6, 5); x.strokeRect(1, 1, 6, 6); x.restore(); }
+    const b64 = (b) => btoa(Array.from(b, (v) => String.fromCharCode(v)).join('')); const bytes = new Uint8Array(await (await new Promise((k) => { c.toBlob(k, type, 0.9); })).arrayBuffer());
+    if (!pdf) return b64(bytes);
+    const d = await window.PDFLib.PDFDocument.create(); const p = d.addPage(turn ? [841.89, 595.28] : [595.28, 841.89]);
+    if (turn) { const t = Object.assign(document.createElement('canvas'), { width: c.height, height: c.width }); const y = t.getContext('2d'); y.translate(t.width / 2, t.height / 2); y.rotate(-Math.PI / 2); y.drawImage(c, -c.width / 2, -c.height / 2); const jb = new Uint8Array(await (await new Promise((k) => { t.toBlob(k, 'image/jpeg', 0.9); })).arrayBuffer()); p.drawImage(await d.embedJpg(jb), { x: 0, y: 0, width: 841.89, height: 595.28 }); p.setRotation(window.PDFLib.degrees(90)); } else p.drawImage(await d.embedJpg(bytes), { x: 0, y: 0, width: 595.28, height: 841.89 });
+    return b64(await d.save());
+  }, o).then((b) => Buffer.from(b, 'base64'));
+  const file = (role) => g.files.filter((f) => f.appProperties?.kosinCert === role).at(-1);
+  await page.click('[data-tab=settings]');
+  const check = async (name, mimeType, o, input = '#fileSeal') => {
+    await page.setInputFiles(input, { name, mimeType, buffer: await scan(o) }); await page.waitForSelector('#turnDialog[open]');
+    const [w, h] = (await page.textContent('#turnSize')).match(/[\d.]+(?=mm)/g).map(Number); const deg = Number(await page.inputValue('#turnDeg'));
+    assert.ok(Math.abs(w - 24) < 0.7 && Math.abs(h - 24) < 0.7 && Math.abs(deg - 3) < 0.5, `${name} ${w}x${h} ${deg}도`); assert.equal(await page.textContent('#turnError'), '');
+  };
+  const shut = () => page.click('#turnDialog button[value=cancel]');
+  await check('a.jpg', 'image/jpeg', { type: 'image/jpeg', red: true }); if (OUT) await page.screenshot({ path: `${OUT}/scan.png` }); await shut();
+  await check('b.png', 'image/png', { type: 'image/png', red: false }); await shut();
+  await check('c.pdf', 'application/pdf', { type: 'image/jpeg', red: true, pdf: true }); await shut();
+  await check('d.pdf', 'application/pdf', { type: 'image/jpeg', red: true, pdf: true, turn: true }); await page.click('#turnSave'); await idle(page, /바로잡은 직인을 저장/);
+  await page.setInputFiles('#fileSeal', { name: 'e.jpg', mimeType: 'image/jpeg', buffer: await scan({ type: 'image/jpeg', empty: true }) }); await idle(page, /직인을 찾지 못했/);
+  // 교회 직인: 바로잡아 그 교회 직인으로 저장
+  await page.click('[data-tab=make]'); await page.click('#types button:text-is("직인")');
+  for (const [k, v] of Object.entries({ church: '시험교회', presbytery: '가나노회', name: '홍길동' })) await page.fill(`[name=${k}]`, v);
+  await page.waitForFunction(() => /모음이 아직 없어서/.test(document.getElementById('sealHits').textContent));
+  await check('f.jpg', 'image/jpeg', { type: 'image/jpeg', red: true }, '#fileChurchSeal'); assert.match(await page.textContent('#turnTitle'), /시험교회 직인/); await page.click('#turnSave'); await idle(page, /이 교회에는 이 직인이/);
+  const size = (name) => page.evaluate(async (role) => { const im = [...document.querySelectorAll('svg image.multiply')]; return im.map((e) => Number(e.getAttribute('width')) / 72 * 25.4); }, name);
+  await page.waitForFunction(() => document.querySelectorAll('svg image.multiply').length >= 2); for (const w of await size()) assert.ok(Math.abs(w - 31.2) < 0.8, `찍는 크기 ${w}`); // 24mm + 기운 몫 + 여백 3mm씩
+  for (const [width, height] of [[1280, 900], [1600, 700], [600, 900]]) { // 미리보기는 늘 A4 비율의 용지 한 장
+    await page.setViewportSize({ width, height }); const r = await page.evaluate(() => { const b = document.querySelector('#sheet svg').getBoundingClientRect(); return [b.height / b.width, document.documentElement.scrollWidth <= window.innerWidth]; });
+    assert.ok(Math.abs(r[0] - 297 / 210) < 0.01 && r[1], `${width}x${height} ${r}`);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 }); await page.evaluate(() => window.scrollTo(0, 0));
+  if (OUT) await page.screenshot({ path: `${OUT}/scan-cert.png` });
+  // 새로 열어도 크기가 남고, 그 교회에는 저절로 들어감
+  assert.match(file('seal-own').data.toString('latin1').slice(0, 120), /kosinMm/); assert.match(file('seal').data.toString('latin1').slice(0, 120), /kosinMm/);
+  await page.click('#churchTurn'); await page.waitForSelector('#turnDialog[open]'); assert.ok(Math.abs(Number(await page.inputValue('#turnDeg')) - 3) < 0.5); await shut(); // 돌리기 전 그림에서
+  assert.deepEqual(errors, []); await ctx.close();
 });

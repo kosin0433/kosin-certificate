@@ -1,3 +1,4 @@
+import { readMm } from './scan.js';
 import { PAGE, layout } from './layout.js';
 
 /** 그림 파일 묶음: {bytes: Uint8Array, mime} */
@@ -102,5 +103,6 @@ export async function readAsset(blob) {
   const head = [...bytes.slice(0, 4)].map((b) => b.toString(16).padStart(2, '0')).join('');
   const mime = head === '25504446' ? 'application/pdf' : head === '89504e47' ? 'image/png' : head.startsWith('ffd8ff') ? 'image/jpeg' : '';
   if (!mime) throw new Error('PNG, JPG, PDF 파일만 쓸 수 있습니다.');
-  return { bytes, mime };
+  const mm = mime === 'image/png' ? readMm(bytes) : null; // A4 스캔에서 온 직인은 실제 크기가 적혀 있음
+  return mm ? { bytes, mime, mm } : { bytes, mime };
 }

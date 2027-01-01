@@ -5,6 +5,7 @@ import { Ledger, DEFAULTS, TakenError, pad, parseNumber } from './ledger.js';
 import { parseApplication, hideRrn, bookmarklet, listen } from './apply.js';
 import { guess } from './guess.js';
 import { measureTilt, rotate } from './straighten.js';
+import { readScan, sealSize } from './scan.js';
 import { parseAddressBook, search } from './address.js';
 import { METHODS, PAPER, onPaper, asPdf, blankPost, splitZip, destText, methodsOf, emailOf, postOf, remaining, sentChange, LABELS, perPage, labelPages, place, addressSheet } from './delivery.js';
 import * as Vault from './vault.js';
@@ -183,18 +184,18 @@ function drawVault() {
 let sealTurn = 0;
 const sealFor = (f) => (Seals.churchKey(f.church) ? `${Seals.churchKey(f.church)}|${Seals.presbyteryKey(f.presbytery)}` : '');
 const sealName = (x) => `${withoutDenom(x.church) || x.tab} (${[x.presbytery, x.pastor].filter(Boolean).join(', ')}${x.own ? ', 직접 저장한 직인' : x.tab ? `, 탭 「${x.tab}」` : ''})`;
-const useSeal = (asset, text, own = false) => { Object.assign(S.form, { churchSeal: asset, sealText: text, sealOwn: own, sealKey: sealFor(S.form) }); drawSeal(); draw(); };
+const useSeal = (asset, text, own = false) => { Object.assign(S.form, { churchSeal: asset, churchRaw: null, sealText: text, sealOwn: own, sealKey: sealFor(S.form) }); drawSeal(); draw(); };
 function sealField(f) {
-  const input = el('input', { type: 'file', accept: '.png,.jpg,.jpeg' });
-  input.onchange = () => input.files[0] && run('', async () => {
-    const a = await readAsset(input.files[0]);
-    if (a.mime === 'application/pdf') throw new Error('직인은 PNG나 JPG 그림으로 넣어 주세요.');
+  const input = el('input', { type: 'file', id: 'fileChurchSeal', accept: '.png,.jpg,.jpeg,.pdf' });
+  input.onchange = () => input.files[0] && run('직인을 찾는 중입니다.', async () => {
+    const a = await readAsset(input.files[0]); const cut = await readScan(a);
+    if (cut) { await openTurn({ ...churchTurn(), raw: cut, several: cut.several }); return; }
     useSeal(a, `올린 파일: ${input.files[0].name}`, true);
   });
   const q = el('input', { id: 'sealQuery', placeholder: '교회 이름 일부', autocomplete: 'off' });
   q.oninput = () => showSeals(Seals.searchAll(q.value), q.value ? '이름에 그 글자가 든 직인입니다.' : '');
   const box = el('fieldset', { className: 'wide' }, el('legend', { textContent: f.label }), el('div', { id: 'sealNow' }), el('div', { id: 'sealHits' }),
-    ...(Seals.count() ? [el('label', {}, '직인 모음에서 직접 찾기', q)] : []), el('label', {}, '파일로 넣기 (PNG, JPG)', input));
+    ...(Seals.count() ? [el('label', {}, '직인 모음에서 직접 찾기', q)] : []), el('label', {}, '파일로 넣기 (A4 용지에 찍어 스캔한 JPG, PNG, PDF 또는 직인만 든 그림)', input));
   queueMicrotask(() => { drawSeal(); matchSeal(true); });
   return box;
 }
@@ -204,12 +205,24 @@ function drawSeal() {
   if (!box) return;
   const can = f.churchSeal && f.sealOwn && G.signedIn() && f.church?.trim() && f.presbytery?.trim();
   box.replaceChildren(...(f.churchSeal ? [thumb(f.churchSeal), el('p', { className: 'hint', textContent: `${f.sealText}\n교회 이름과 직인이 맞는지 꼭 확인해 주세요.` })] : [el('p', { className: 'hint', textContent: '아직 직인이 없습니다.' })]),
-    ...(can ? [el('button', { type: 'button', textContent: '이 교회 직인으로 저장', onclick: () => run('직인을 저장하는 중입니다.', async () => {
-      const x = await Seals.saveOwn({ church: churchFull(f.church), presbytery: presbyteryFull(f.presbytery), pastor: f.name, addr: f.churchAddr }, f.churchSeal);
-      f.sealOwn = false; f.sealText = sealName(x); drawSeal(); drawState();
-      return '저장했습니다. 다음부터 이 교회에는 이 직인이 저절로 들어갑니다.';
-    }) })] : []));
+    ...(f.churchSeal ? [el('button', { type: 'button', id: 'churchTurn', textContent: '기울기 바로잡기', disabled: locked(), onclick: () => run('', () => openTurn({ ...churchTurn(), raw: f.churchRaw || f.churchSeal })) })] : []),
+    ...(can ? [el('button', { type: 'button', textContent: '이 교회 직인으로 저장', onclick: () => run('직인을 저장하는 중입니다.', async () => { await keepSeal(f); return '저장했습니다. 다음부터 이 교회에는 이 직인이 저절로 들어갑니다.'; }) })] : []));
 }
+async function keepSeal(f) {
+  const x = await Seals.saveOwn({ church: churchFull(f.church), presbytery: presbyteryFull(f.presbytery), pastor: f.name, addr: f.churchAddr }, f.churchSeal);
+  f.sealOwn = false; f.sealText = sealName(x); drawSeal(); drawState();
+}
+/** 교회 직인을 바로잡아 이 증명서에 쓰고, 교회와 노회가 적혀 있으면 그 교회 직인으로 저장합니다. */
+const churchTurn = () => {
+  const f = S.form;
+  return { title: `${f.church?.trim() ? churchFull(f.church) : '교회'} 직인 바로잡기`, save: async (a, raw) => {
+    if (S.form !== f || locked()) throw new Error('그 사이에 다른 증명서로 바뀌었습니다. 창을 닫고 다시 해 주세요.');
+    useSeal(a, '바로잡은 직인', true); f.churchRaw = raw;
+    if (!G.signedIn()) return '이 증명서에만 씁니다. 로그인하고 저장하면 다음부터 저절로 들어갑니다.';
+    if (!f.church?.trim() || !f.presbytery?.trim()) return '이 증명서에 씁니다. 교회와 노회를 적고 「이 교회 직인으로 저장」을 누르면 다음부터 저절로 들어갑니다.';
+    await keepSeal(f); return '저장했습니다. 다음부터 이 교회에는 이 직인이 저절로 들어갑니다.';
+  } };
+};
 function showSeals(list, text) {
   const box = $('sealHits');
   if (!box) return;
@@ -226,6 +239,7 @@ async function matchSeal(redraw = false) {
   if (locked() || !$('sealNow') || (!redraw && key === S.sealSeen)) return;
   S.sealSeen = key;
   if (f.churchSeal && f.sealKey && f.sealKey !== key) { f.churchSeal = null; drawSeal(); draw(); }
+  if (!Seals.count() && !f.churchSeal && G.signedIn()) { showSeals([], '교회 직인 모음이 아직 없어서 저절로 넣지 못합니다. 설정에서 「교회 직인 모음 (교회직인.json)」을 한 번 올려 주세요.'); return; }
   if (!Seals.count() || !key || f.churchSeal) { showSeals([], ''); return; }
   const { auto, list } = Seals.find(f);
   showSeals(auto ? [] : list, auto ? '' : list.length ? '비슷한 직인이 있습니다. 맞는 것을 눌러 주세요.' : '직인 모음에 이 교회가 없습니다. 파일로 넣어 주세요.');
@@ -816,32 +830,38 @@ function receiveOne(raw, url) {
 const ASSETS = { letterhead: ['Letterhead', '레터지'], seal: ['Seal', '총회장 직인'] };
 async function pickAsset(role, file) {
   const a = await readAsset(file);
-  if (role === 'seal' && a.mime === 'application/pdf') throw new Error('직인은 PNG나 JPG 그림으로 넣어 주세요.');
+  if (role === 'seal') { const cut = await readScan(a); if (cut) { await openTurn({ ...presidentTurn, raw: cut, several: cut.several }); return ''; } }
   if (G.signedIn()) await G.saveAsset(role, `${ASSETS[role][1]}(웹)`, new Blob([a.bytes], { type: a.mime }));
   if (role === 'seal') { S.sealRaw = null; if (G.signedIn()) await G.saveAsset('sealRaw', '총회장 직인 원본(웹)', new Blob([a.bytes], { type: a.mime })); } // 새 직인이면 돌리기 전 그림도 새것으로
   S.images[role] = a; drawState(); draw();
   return G.signedIn() ? '드라이브에 저장했습니다.' : '이 창을 닫을 때까지만 씁니다. 로그인하고 넣으면 저장됩니다.';
 }
-/** 총회장 직인 바로 세우기. 늘 처음 넣은 그림에서 돌리므로 여러 번 고쳐도 흐려지지 않습니다. */
+/** 직인 바로 세우기. 늘 처음 넣은 그림에서 돌리므로 여러 번 고쳐도 흐려지지 않습니다. */
 let turning = null;
 const drawTurn = () => { const d = Number($('turnDeg').value); $('turnImage').style.transform = `rotate(${d}deg)`; $('turnText').textContent = d ? `${d > 0 ? '오른쪽' : '왼쪽'}으로 ${Math.abs(d).toFixed(1)}도` : '돌리지 않음'; };
 const setTurn = (d) => { $('turnDeg').value = d; drawTurn(); };
-const openTurn = () => run('직인 그림을 가져오는 중입니다.', async () => {
-  if (!S.sealRaw && G.signedIn()) { const f = await G.findByRole('sealRaw'); if (f) S.sealRaw = await readAsset(await G.download(f.id)); }
-  const raw = S.sealRaw || S.images.seal; const blob = new Blob([raw.bytes], { type: raw.mime });
-  turning = { raw, bitmap: await createImageBitmap(blob) };
+/** raw: 돌리기 전 그림, save(바로잡은 그림, 돌리기 전 그림): 저장하고 알릴 말을 돌려줌 */
+async function openTurn({ title, raw, save: keep, several }) {
+  const blob = new Blob([raw.bytes], { type: raw.mime }); turning = { raw, keep, bitmap: await createImageBitmap(blob) };
   const url = URL.createObjectURL(blob); $('turnImage').onload = () => URL.revokeObjectURL(url); $('turnImage').src = url;
-  $('turnError').textContent = ''; setTurn(measureTilt(turning.bitmap)); $('turnDialog').showModal();
-  return '';
+  const deg = measureTilt(turning.bitmap); const mm = raw.mm && sealSize(raw.mm, deg); $('turnSize').hidden = !mm;
+  $('turnSize').textContent = mm ? `직인의 실제 크기는 가로 ${mm.w.toFixed(1)}mm, 세로 ${mm.h.toFixed(1)}mm쯤입니다. 증명서에 이 크기로 찍힙니다.` : '';
+  $('turnTitle').textContent = title; $('turnError').textContent = several ? '쪽에 도장이 여러 개 있어 가장 큰 것을 골랐습니다. 맞는 직인인지 확인해 주세요.' : '';
+  setTurn(deg); $('turnDialog').showModal();
+}
+const presidentTurn = { title: '총회장 직인 바로잡기', save: async (a, raw) => {
+  const blob = (x) => new Blob([x.bytes], { type: x.mime });
+  if (G.signedIn()) { await G.saveAsset('sealRaw', '총회장 직인 원본(웹)', blob(raw)); await G.saveAsset('seal', '총회장 직인(웹)', blob(a)); }
+  S.sealRaw = raw; S.images.seal = a; drawState(); draw();
+  return G.signedIn() ? '바로잡은 직인을 저장했습니다. 앞으로 만드는 증명서에 쓰입니다.' : '이 창을 닫을 때까지만 씁니다. 로그인하고 저장하면 계속 쓰입니다.';
+} };
+const turnPresident = () => run('직인 그림을 가져오는 중입니다.', async () => {
+  if (!S.sealRaw && G.signedIn()) { const f = await G.findByRole('sealRaw'); if (f) S.sealRaw = await readAsset(await G.download(f.id)); }
+  await openTurn({ ...presidentTurn, raw: S.sealRaw || S.images.seal });
 });
 async function saveTurn() {
-  const { raw, bitmap } = turning; const d = Number($('turnDeg').value); $('turnSave').disabled = true;
-  try {
-    const a = d ? await rotate(bitmap, d) : raw;
-    if (G.signedIn()) { if (!await G.findByRole('sealRaw')) await G.saveAsset('sealRaw', '총회장 직인 원본(웹)', new Blob([raw.bytes], { type: raw.mime })); await G.saveAsset('seal', '총회장 직인(웹)', new Blob([a.bytes], { type: a.mime })); }
-    S.sealRaw = raw; S.images.seal = a; drawState(); draw(); $('turnDialog').close();
-    notice(G.signedIn() ? '바로잡은 직인을 저장했습니다. 앞으로 만드는 증명서에 쓰입니다.' : '이 창을 닫을 때까지만 씁니다. 로그인하고 저장하면 계속 쓰입니다.');
-  } catch (e) { $('turnError').textContent = `저장하지 못했습니다. ${e.message}`; } finally { $('turnSave').disabled = false; }
+  const { raw, bitmap, keep } = turning; const d = Number($('turnDeg').value); $('turnSave').disabled = true;
+  try { const text = await keep(d ? await rotate(bitmap, d, raw.mm) : raw, raw); $('turnDialog').close(); notice(text); } catch (e) { $('turnError').textContent = `저장하지 못했습니다. ${e.message}`; } finally { $('turnSave').disabled = false; }
 }
 async function pickAddress(file) {
   const book = await parseAddressBook(file);
@@ -933,7 +953,7 @@ $('saveSettings').onclick = () => run('저장하는 중입니다.', async () => 
   return S.ledger ? '저장했습니다.' : '이 창에서만 씁니다. 발급대장을 만들면 저장됩니다.';
 });
 for (const [role, [id]] of Object.entries(ASSETS)) $(`file${id}`).onchange = (e) => e.target.files[0] && run('파일을 읽는 중입니다.', () => pickAsset(role, e.target.files[0]));
-$('sealTurn').onclick = openTurn; $('turnSave').onclick = saveTurn; $('turnDeg').oninput = drawTurn;
+$('sealTurn').onclick = turnPresident; $('turnSave').onclick = saveTurn; $('turnDeg').oninput = drawTurn;
 $('turnLess').onclick = () => setTurn(Number($('turnDeg').value) - 0.1); $('turnMore').onclick = () => setTurn(Number($('turnDeg').value) + 0.1); $('turnZero').onclick = () => setTurn(0); $('turnAuto').onclick = () => { const d = measureTilt(turning.bitmap); setTurn(d); $('turnError').textContent = d ? '' : '기울기를 재지 못했거나 이미 바릅니다. 손으로 맞춰 주세요.'; };
 $('fileSeals').onchange = (e) => e.target.files[0] && run('교회 직인을 읽는 중입니다.', () => pickSeals(e.target.files[0]));
 $('fileAddress').onchange = (e) => e.target.files[0] && run('주소록을 읽는 중입니다.', () => pickAddress(e.target.files[0]));
