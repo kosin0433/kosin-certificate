@@ -294,6 +294,25 @@ test('신청서를 만들어 열고, 들어온 신청이 신청함에 나옴', a
   assert.deepEqual(errors, []); await ctx.close();
 });
 
+test('전에 발급한 분은 발급대장의 가린 번호가 채워지고, 다른 사람과 섞이지 않음', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page);
+  const add = (n, church, pres, name, rrn, state = '발급') => { const r = Array(19).fill(''); Object.assign(r, { 0: `2027-${n}`, 3: church, 4: pres, 5: name, 6: rrn, 11: state, 18: `u${n}` }); g.ledger.push(r); };
+  add('0001', '시험교회', '가나노회', '홍길동', '800101-1******'); add('0002', '시험교회', '가나노회', '홍길동', '800101-2******'); add('0003', '시험교회', '가나노회', '홍길동', '900909-1******', '취소');
+  add('0004', '둘교회', '가나노회', '김둘', '700101-1******'); add('0005', '둘교회', '가나노회', '김둘', '750505-1******');
+  await page.reload(); await page.click('#login'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor);
+  await page.click('[data-tab=make]');
+  const has = (v, hint) => page.waitForFunction(([x, h]) => document.querySelector('[name=rrn]').value === x && new RegExp(h).test(document.getElementById('rrnHint').textContent), [v, hint]);
+  const put = async (o) => { for (const [k, v] of Object.entries(o)) await page.fill(`[name=${k}]`, v); await page.press('[name=name]', 'Tab'); };
+  await put({ church: '시험교회', presbytery: '가나노회', name: '홍길동' }); await has('8001012', '2027-0002호'); // 가장 새 기록, 취소한 것은 빼고
+  await put({ presbytery: '다라노회' }); await has('', '^$'); // 노회가 다르면 다른 교회
+  await put({ presbytery: '가나노회', church: '둘교회', name: '김둘' }); await has('', '둘 이상');
+  await page.fill('[name=rrn]', '750505'); await page.press('[name=rrn]', 'Tab'); await put({}); await page.fill('[name=purpose]', '은행'); await has('7505051', '2027-0005호');
+  await page.click('#reset'); await put({ name: '홍길동' }); await page.fill('[name=rrn]', '850505'); await page.press('[name=rrn]', 'Tab'); await put({ church: '시험교회' }); await has('8505051', '1을 넣었'); // 생년월일이 다른 동명이인
+  await page.click('#reset'); await put({ name: '홍길동' }); await page.fill('[name=rrn]', '8001011'); await put({ church: '시험교회' }); await page.waitForTimeout(500); await has('8001011', '^$'); // 직접 적은 번호는 그대로
+  await page.fill('#applyText', '교회명 : 시험교회\n성명 : 홍길동\n생년월일 : 80.1.1'); await page.click('#readApply'); await has('8001012', '2027-0002호');
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
 test('PDF에 들어가는 글자가 빠지지 않음', async () => {
   const { ctx, page } = await open({ google: false });
   // 부분 글꼴의 글자 위치가 짝수로 맞아야 모든 글자가 나옵니다.

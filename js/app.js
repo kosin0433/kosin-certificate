@@ -57,14 +57,42 @@ function field(f) {
   if (f.key === 'rrn') {
     input.inputMode = 'numeric'; input.placeholder = '8001011';
     const hint = el('p', { id: 'rrnHint', className: 'hint' });
-    const tell = () => { hint.textContent = S.form.rrnAuto ? '뒷자리 첫 숫자에 1을 넣었습니다. 여자는 2, 2000년 이후 출생은 남 3, 여 4로 고쳐 주세요.' : ''; };
-    input.oninput = () => { input.value = rrnHead(input.value); S.form.rrnAuto = input.value.length === 6; S.form.rrn = rrnOrOne(input.value); tell(); later(); };
-    input.onchange = () => { input.value = S.form.rrn; }; // 적는 동안에는 일곱째 숫자를 이어서 칠 수 있게 두고, 칸을 벗어날 때 1을 보여 줌
-    tell();
+    input.oninput = () => { input.value = rrnHead(input.value); S.form.rrnAuto = input.value.length === 6; S.form.rrn = rrnOrOne(input.value); S.form.rrnFrom = ''; hint.textContent = rrnNote(); later(); };
+    input.onchange = () => { input.value = S.form.rrn; later(); }; // 적는 동안에는 일곱째 숫자를 이어서 칠 수 있게 두고, 칸을 벗어날 때 1을 보여 줌
+    hint.textContent = rrnNote();
     return el('div', {}, el('label', {}, f.label, input), hint);
   }
   if (f.key === 'church') return churchField(f, input);
   return el('label', { className: /addr|Addr|fact/.test(f.key) ? 'wide' : '' }, f.label, input);
+}
+// ---------------------------------------------------------------- 전에 발급한 기록에서 주민등록번호(가림) 가져오기
+const rrnNote = () => S.form.rrnFrom || (S.form.rrnAuto ? '뒷자리 첫 숫자에 1을 넣었습니다. 여자는 2, 2000년 이후 출생은 남 3, 여 4로 고쳐 주세요.' : '');
+const squash = (v) => String(v || '').replace(/\s/g, '');
+/**
+ * 이름과 생년월일이 같은 기록이 있으면 일곱째 숫자를 채웁니다. 생년월일을 적지 않았으면 이름, 교회, 노회가 같은 사람이 한 명일 때만 채웁니다.
+ * 직접 적은 번호는 바꾸지 않습니다.
+ */
+function recall() {
+  const f = S.form; const box = document.querySelector('[name=rrn]');
+  if (locked() || !box || (document.activeElement === box && box.value && !f.rrnFrom) || $('useFull').checked) return;
+  const birth = f.rrnAuto ? f.rrn.slice(0, 6) : ''; const key = [f.name, f.church, f.presbytery, birth].map(squash).join('|');
+  if (f.rrnKey === key) return;
+  if (f.rrnFrom && !birth) Object.assign(f, { rrn: '', rrnFrom: '' }); // 이름이나 교회를 고치면 앞사람 번호를 비움
+  f.rrnKey = key;
+  if (squash(f.name) && (birth || !f.rrn)) {
+    const church = Seals.churchKey(f.church); const pres = Seals.presbyteryKey(f.presbytery);
+    const old = S.rows.filter((r) => {
+      const no = r['주민등록번호(가림)'];
+      if (r.상태 === '취소' || squash(r.성명) !== squash(f.name) || !/^\d{6}-[1-8]\*{6}$/.test(no)) return false;
+      if (birth) return no.startsWith(birth);
+      const p = Seals.presbyteryKey(r.노회);
+      return church && [r.교회명, r.비고.match(/주소록 이름: (.+)$/)?.[1]].some((c) => c && Seals.churchKey(c) === church) && (!p || !pres || p === pres);
+    });
+    if (new Set(old.map((r) => r['주민등록번호(가림)'].slice(0, 6))).size > 1) f.rrnFrom = '발급대장에 이름과 교회가 같은 분이 둘 이상 있어 번호를 채우지 않았습니다.';
+    else if (old.length) Object.assign(f, { rrn: rrnHead(old[0]['주민등록번호(가림)']), rrnFrom: `발급대장의 ${old[0].발급번호}호(${old[0].교회명}) 기록에서 가져왔습니다. 다르면 고쳐 주세요.`, rrnAuto: false });
+  }
+  box.value = f.rrn || ''; $('rrnHint').textContent = rrnNote();
+  if (document.activeElement === box) box.select(); // 바로 고쳐 칠 수 있게
 }
 // ---------------------------------------------------------------- 교회 직인
 let sealTurn = 0;
@@ -247,7 +275,7 @@ const later = () => { clearTimeout(timer); timer = setTimeout(draw, 200); };
 const paperView = () => onPaper(S.form.methods) && (S.paperView || !asPdf(S.form.methods));
 const imagesFor = (form, paper = paperView()) => ({ letterhead: paper ? null : S.images.letterhead, seal: S.images.seal, churchSeal: form.churchSeal });
 async function draw() {
-  matchSeal();
+  matchSeal(); recall();
   const me = ++turn;
   const types = TYPES.filter((t) => S.types.has(t));
   if (!S.types.has(S.shown)) [S.shown] = types;
@@ -394,6 +422,7 @@ const approve = () => run('발급하는 중입니다. 창을 닫지 마세요.',
   try { for (const j of S.jobs) if (!j.done) await issue(j); } catch (e) {
     throw new Error(`${e.message}\n「이어서 발급」을 누르면 이미 받은 번호는 그대로 두고 계속합니다.`);
   } finally { drawResult(); draw(); }
+  await readRows().catch(() => {}); // 못 읽어도 발급은 끝난 것
   return `${S.jobs.length}건을 발급했습니다.`;
 });
 async function printJobs(jobs) {
@@ -501,8 +530,9 @@ $('labelExcel').onclick = withLabels((list) => save(addressSheet(list), `우편�
 $('labelCopy').onclick = withLabels(async (list) => { await navigator.clipboard.writeText(list.map((p) => [`(${p.zip}) ${p.addr}`, p.to, p.tel].filter(Boolean).join('\n')).join('\n\n')); $('labelDialog').close(); notice('주소를 복사했습니다.'); });
 
 // ---------------------------------------------------------------- 발급대장 화면
+const readRows = async () => { S.rows = S.ledger ? (await S.ledger.rows()).reverse() : []; S.form.rrnKey = ''; }; // 새 기록이 먼저
 async function loadRows() {
-  S.rows = S.ledger ? (await S.ledger.rows()).reverse() : [];
+  await readRows();
   drawRows();
 }
 function drawRows() {
@@ -620,7 +650,7 @@ async function loadAll() {
   await Seals.load();
   // 신청서를 못 읽어도 증명서 발급은 되어야 합니다.
   try { S.applyForm = await Inbox.findForm(); S.formError = ''; } catch (e) { S.applyForm = null; S.formError = `신청서를 불러오지 못했습니다. ${e.message}`; }
-  await refreshNo();
+  await refreshNo(); await readRows();
   drawState(); drawSettings(); drawFields(); draw();
   if (!$('tab-inbox').hidden) await loadInbox();
   if (!$('tab-ledger').hidden) await loadRows();
