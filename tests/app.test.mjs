@@ -80,7 +80,7 @@ test('중간에 끊겨도 같은 번호로 이어서 발급하고, 전체 번호
   await page.click('#approve'); await idle(page, /이어서 발급/);
   assert.equal(g.ledger[1][11], '작성중');
   await page.click('#approve'); await idle(page, /1건을 발급/);
-  assert.equal(g.ledger.length, 2); assert.equal(g.ledger[1][11], '발급'); assert.equal(g.ledger[1][17], '전체 번호로 발급');
+  assert.equal(g.ledger.length, 2); assert.equal(g.ledger[1][11], '발급'); assert.equal(g.ledger[1][17], '전체 번호로 발급 / 직위: 담임목사');
   assert.doesNotMatch(JSON.stringify(g.ledger), /1234567/);
   const drawn = await page.evaluate(() => window.__t.filter((s) => s.startsWith('주 민')));
   assert.ok(drawn.some((s) => s.includes('1234567'))); // 내려받는 파일
@@ -130,7 +130,7 @@ test('증명서에 찍을 교회 이름을 주소록과 다르게 고칠 수 있
   await page.click('.hit >> nth=0'); // 주소록 줄을 다시 눌러도 그대로
   assert.equal(await page.inputValue('[name=churchPrint]'), '새이름예배당');
   await page.click('#approve'); await idle(page, /3건을 발급/);
-  assert.equal(g.ledger[1][3], '새이름예배당'); assert.equal(g.ledger[1][17], '주소록 이름: 시험교회');
+  assert.equal(g.ledger[1][3], '새이름예배당'); assert.equal(g.ledger[1][17], '직위: 담임목사 / 주소록 이름: 시험교회');
   await page.click('text=이메일 보내기'); assert.match(await page.inputValue('#mailSubject'), /새이름예배당 소속증명서/);
   await page.click('#mailDialog >> text=닫기'); await page.click('#reset');
   assert.equal(await page.inputValue('[name=churchPrint]'), ''); assert.ok(await page.isChecked('#denom'));
