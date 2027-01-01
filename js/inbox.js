@@ -24,9 +24,9 @@ let removed = new Set(); // 지운 글의 주소. 내용은 두지 않으며, �
 let turn = Promise.resolve(); // 저장은 한 번에 하나씩
 const inTurn = (fn) => { const p = turn.then(fn); turn = p.catch(() => {}); return p; };
 const serial = (x) => Number(x.source.match(/(\d+)\D*$/)?.[1]) || 0;
-const merge = (old, add) => { // 새로 읽은 것에 글 번호가 없으면 전에 읽은 번호를 둡니다.
+const merge = (old, add) => { // 새로 온 것에 번호나 내용이 없으면(제목만 온 경우) 전에 읽은 것을 둡니다.
   const map = new Map(old.map((x) => [x.source, x]));
-  for (const x of add) map.set(x.source, { ...x, no: x.no || map.get(x.source)?.no || '' });
+  for (const x of add) { const was = map.get(x.source); map.set(x.source, { ...x, no: x.no || was?.no || '', text: x.text || was?.text || '', title: x.title || was?.title || '', when: x.when || was?.when || '' }); }
   return [...map.values()].filter((x) => !removed.has(x.source)).sort((a, b) => serial(b) - serial(a)); // 새 글이 위
 };
 export const boardList = () => merge(board, waiting);
@@ -37,9 +37,7 @@ export const syncBoard = () => inTurn(async () => {
   await readBoard();
   const now = waiting; const next = merge(board, now);
   if (now.length && JSON.stringify(next) !== JSON.stringify(board)) await writeJson('inbox-board', '게시판 신청(웹).json', next);
-  const added = next.length - board.length;
   board = next; waiting = waiting.filter((x) => !now.includes(x));
-  return added;
 });
 /** 고른 신청을 신청함에서 지웁니다. 홈페이지의 글과 발급대장은 그대로입니다. */
 export const remove = (sources) => inTurn(async () => {

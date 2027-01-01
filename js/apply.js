@@ -70,7 +70,7 @@ export function bookmarklet(appUrl) {
 }
 
 /** 내용은 주소(URL)에 싣지 않고 창 사이로만 받습니다. 보낸 곳이 등록된 홈페이지일 때만 씁니다. */
-export function listen(onApply, onList) {
+export function listen(onApply, onList, onPosts) {
   const ready = () => {
     if (!location.hash.startsWith('#receive') || !window.opener) return;
     history.replaceState(null, '', location.pathname);
@@ -78,9 +78,12 @@ export function listen(onApply, onList) {
   };
   window.addEventListener('message', (e) => {
     if (!CONFIG.boardOrigins.includes(e.origin) || e.source !== window.opener) return;
-    if (e.data?.type === 'kosin-list' && Array.isArray(e.data.items)) {
-      const s = (v, n) => String(v || '').slice(0, n);
-      onList(e.data.items.slice(0, 100).map((x) => ({ kind: '게시판', text: hideRrn(s(x?.text, 20000)), source: s(x?.url, 300), title: s(x?.title, 100), no: s(x?.no, 7).replace(/\D/g, ''), when: s(x?.when, 40), replied: Boolean(x?.replied) })).filter((x) => x.text && CONFIG.boardOrigins.some((o) => x.source.startsWith(`${o}/`))), { failed: Number(e.data.failed) || 0, start: e.data.start !== false, more: Boolean(e.data.more), oldMark: e.data.items.every((x) => x?.no === undefined) });
+    if (['kosin-list', 'kosin-posts'].includes(e.data?.type) && Array.isArray(e.data.items)) {
+      const s = (v, n) => String(v || '').slice(0, n); const { source, origin } = e;
+      const items = e.data.items.slice(0, 100).map((x) => ({ kind: '게시판', text: hideRrn(s(x?.text, 20000)), source: s(x?.url, 300), title: s(x?.title, 100), no: s(x?.no, 7).replace(/\D/g, ''), when: s(x?.when, 40), replied: Boolean(x?.replied) })).filter((x) => CONFIG.boardOrigins.some((o) => x.source.startsWith(`${o}/`)));
+      if (e.data.type === 'kosin-posts') onPosts(items, { left: Number(e.data.left) || 0, stopped: s(e.data.stopped, 40) });
+      // 예전 북마크는 목록에서 글까지 모두 읽어 보내며, 번호가 없습니다.
+      else onList(items, { old: e.data.items.some((x) => x?.text !== undefined), open: () => !source.closed, ask: (urls) => source.postMessage({ type: 'kosin-read', urls }, origin) });
       return;
     }
     if (e.data?.type !== 'kosin-apply' || typeof e.data.text !== 'string') return;

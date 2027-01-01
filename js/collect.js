@@ -1,6 +1,11 @@
 // 게시판 북마크가 부르는 프로그램. kosin.org 화면 안에서 돕니다.
-// 글을 연 화면이면 그 글 하나를, 목록 화면이면 그 쪽부터 다섯 쪽까지의 글을 읽어 한 쪽씩 증명서 창으로 보냅니다.
+// 글을 연 화면이면 그 글 하나를 보냅니다. 목록 화면이면 보이는 제목만 보냅니다. 둘 다 이미 열린 화면에서 읽으므로 홈페이지에 새로 접속하지 않습니다.
+// 글 내용은 증명서 창에서 사람이 고른 것만, 하나씩 쉬어 가며 읽습니다. 막히거나 오류가 나면 바로 멈춥니다.
 // 읽기만 하며, 로그인한 사람이 볼 수 있는 글만 읽힙니다. 이 파일을 고치면 북마크를 다시 만들지 않아도 바로 반영됩니다.
+const PAUSE = 3000; // 글과 글 사이에 쉬는 시간(밀리초)
+const MOST = 10; // 한 번에 읽는 글 수. 홈페이지가 짧은 시간에 많이 읽는 것을 막은 일이 있음(2027-01-02)
+let off = null; // 북마크를 거듭 누르면 앞의 것은 더 읽지 않습니다.
+let last = 0; // 마지막으로 읽은 때
 /** w: 증명서 창, O: 그 창의 주소, asked: 그 창이 준비되면 끝나는 약속 */
 export function collect(w, O, asked) {
   const text = (n) => {
@@ -23,7 +28,7 @@ export function collect(w, O, asked) {
     const sel = String(getSelection());
     const single = () => ({ type: 'kosin-apply', text: (sel.length > 20 ? sel : read(document) || document.body.innerText).slice(0, 20000), url: here ? link(here) : location.origin + location.pathname });
     if (here || sel.length > 20) return send(single());
-    const seen = new Set(); let d = document;
+    const seen = new Set(); const d = document;
     const rows = () => {
       const out = new Map();
       for (const a of d.querySelectorAll('.bd_lst a[href], .board_list a[href], .bd a[href], table a[href]')) {
@@ -35,22 +40,34 @@ export function collect(w, O, asked) {
       }
       return [...out.values()];
     };
-    const get = async (u) => { const q = await fetch(u, { credentials: 'same-origin' }); if (!q.ok) throw 0; return new DOMParser().parseFromString(await q.text(), 'text/html'); };
-    const first = Number(new URL(location.href).searchParams.get('page')) || 1;
-    let list = rows();
+    const list = rows();
     if (!list.length) return send(single());
-    for (let p = first; list.length; p += 1) {
-      const todo = [...list]; let failed = 0;
-      const one = async () => { for (let x; (x = todo.shift());) try { x.text = read(await get(x.url)); if (!x.text) throw 0; } catch (e) { x.text = ''; failed += 1; } };
-      await Promise.all([one(), one(), one(), one()]);
-      const items = list.filter((x) => x.text); list = [];
-      if (p - first < 4) { // 다음 쪽. 마지막 쪽을 지나면 새 글이 없어 멈춤
-        const a = [...d.querySelectorAll('a[href*="page="]')].map((x) => new URL(x.getAttribute('href'), location.href)).find((u) => u.origin === location.origin && u.searchParams.get('page') === String(p + 1) && !u.searchParams.get('document_srl'));
-        const u = a || new URL(location.href); u.searchParams.set('page', p + 1); u.hash = '';
-        try { d = await get(u.href); list = rows(); } catch (e) { list = []; }
-      }
-      send({ type: 'kosin-list', start: p === first, more: list.length > 0, failed, items });
+    send({ type: 'kosin-list', items: list });
+    off?.(); let on = true; let busy = false;
+    const order = (e) => {
+      if (e.origin !== O || e.source !== w || e.data?.type !== 'kosin-read' || busy) return;
+      const want = new Set(e.data.urls); busy = true;
+      fetchSome(list.filter((x) => want.has(x.url)).slice(0, MOST), () => on && !w.closed).finally(() => { busy = false; });
+    };
+    addEventListener('message', order); off = () => { on = false; removeEventListener('message', order); };
+  };
+  const fetchSome = async (todo, alive) => {
+    let blank = 0; let stopped = ''; const tell = (items, left) => send({ type: 'kosin-posts', items, left, stopped });
+    if (!todo.length) { tell([], 0); return; }
+    for (const [i, x] of todo.entries()) {
+      const rest = last + PAUSE - Date.now(); if (rest > 0) await new Promise((k) => { setTimeout(k, rest); });
+      if (!alive()) return;
+      let t = '';
+      try { t = read(await get(x.url)); } catch (e) { stopped = e.message; } finally { last = Date.now(); }
+      blank = t ? 0 : blank + 1; if (!stopped && blank > 1) stopped = '빈 화면'; // 막는 화면일 수 있음
+      tell([{ ...x, text: t }], todo.length - i - 1);
+      if (stopped) return;
     }
+  };
+  const get = async (u) => {
+    const q = await fetch(u, { credentials: 'same-origin', signal: AbortSignal.timeout(20000) }).catch(() => { throw new Error('연결 안 됨'); });
+    if (!q.ok) throw new Error(`오류 ${q.status}`);
+    return new DOMParser().parseFromString(await q.text(), 'text/html');
   };
   const box = []; let ready = false;
   const send = (m) => { if (ready) w.postMessage(m, O); else box.push(m); };

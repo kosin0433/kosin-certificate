@@ -60,7 +60,7 @@
 <main id="tab-inbox" hidden>
   <div class="actions"><button type="button" id="manualAdd" class="primary">신청 직접 넣기</button><button type="button" id="inboxReload">새로 불러오기</button><label class="check"><input type="checkbox" id="inboxNew"> 새 신청만 보기</label></div>
   <p id="inboxHint" class="hint"></p>
-  <div class="actions"><label class="check"><input type="checkbox" id="inboxPick"> 모두 고르기</label><button type="button" id="inboxDelete" disabled>고른 신청 지우기</button></div>
+  <div class="actions"><label class="check"><input type="checkbox" id="inboxPick"> 모두 고르기</label><button type="button" id="inboxRead" disabled>고른 글 읽어 오기</button><button type="button" id="inboxDelete" disabled>고른 신청 지우기</button></div>
   <div class="scroll fit"><table><thead><tr><th>받은 때</th><th>어디서</th><th>신청인</th><th>교회</th><th>성명</th><th>증명서</th><th>받는 방법</th><th>상태</th><th></th></tr></thead><tbody id="inboxRows"></tbody></table></div>
 </main>
 
@@ -81,7 +81,7 @@
   </section>
   <section><h2>3. 문구</h2><div id="settingFields"></div><button type="button" id="saveSettings">저장</button></section>
   <section><h2>4. 게시판 북마크</h2>
-    <p class="hint">아래 단추를 브라우저 북마크 줄로 끌어다 놓으세요. 증명서신청 목록에서 그 북마크를 누르면 그 쪽부터 다섯 쪽(약 100건)까지의 신청 글이 「신청함」으로 들어오고, 글 하나를 연 화면에서 누르면 그 글로 칸이 채워집니다. 로그인한 이 프로그램 창을 하나 열어 두면 새 창에서 다시 로그인하지 않아도 됩니다.</p>
+    <p class="hint">아래 단추를 브라우저 북마크 줄로 끌어다 놓으세요. 증명서신청 목록에서 그 북마크를 누르면 목록의 제목이 「신청함」으로 들어오고, 거기서 고른 글만 하나씩 천천히 읽어 옵니다. 글 하나를 연 화면에서 누르면 그 글로 칸이 채워집니다. 로그인한 이 프로그램 창을 하나 열어 두면 새 창에서 다시 로그인하지 않아도 됩니다.</p>
     <a id="bookmarklet" class="bm">증명서 신청 가져오기</a></section>
   <section><h2>5. 전체 주민번호 보관함</h2>
     <p class="hint">전체 번호로 발급한 분의 번호를 비밀번호로 암호화해 구글 드라이브의 새 파일에 둡니다. 비밀번호를 잊으면 아무도 열 수 없습니다.</p>
