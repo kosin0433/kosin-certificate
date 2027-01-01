@@ -125,8 +125,12 @@ export const churchFull = (v) => {
   let s = clean(v).replace(/^대한예수교장로회\s*/, '');
   if (!s) return '';
   if (!s.endsWith('교회')) s += '교회';
-  return `대한예수교장로회 ${s}`;
+  return `${DENOM} ${s}`;
 };
+export const DENOM = '대한예수교장로회';
+export const withoutDenom = (v) => clean(v).replace(/^대한예수교장로회\s*/, '');
+/** 증명서에 찍을 교회 이름. 직접 적은 이름(churchPrint)은 한 글자도 바꾸지 않습니다. */
+export const printedChurch = (form) => clean(form.churchPrint) || (form.noDenom ? withoutDenom(churchFull(form.church)) : churchFull(form.church));
 export const presbyteryFull = (v) => { const s = clean(v); return s && !s.endsWith('노회') ? `${s}노회` : s; };
 
 /** 숫자만 뽑아 앞 7자리까지만 남깁니다. */
@@ -138,7 +142,7 @@ export const fullRrn = (v) => { const d = String(v ?? '').replace(/\D/g, ''); re
 export function prepare(form, { rrnFull = '' } = {}) {
   const d = {};
   for (const k of ['church', 'churchAddr', 'name', 'sex', 'addr', 'role', 'presbytery', 'ordTitle', 'ordDate', 'ordPresbytery', 'payYear', 'payAmount', 'fact']) d[k] = clean(form[k]);
-  d.churchFull = churchFull(d.church);
+  d.churchFull = printedChurch(form);
   d.presbyteryFull = presbyteryFull(d.presbytery);
   d.ordPresbyteryFull = presbyteryFull(d.ordPresbytery);
   d.rrnMasked = maskRrn(form.rrn);
@@ -152,6 +156,7 @@ export function missing(type, form) {
   return CERTS[type].fields.filter((f) => {
     if (f.type === 'image') return !form[f.key];
     if (f.type === 'career') return !(form.career || []).some((c) => c.from && c.what);
+    if (f.key === 'church') return !printedChurch(form);
     if (f.key === 'rrn') return rrnHead(form.rrn).length !== 7;
     return !clean(form[f.key]);
   }).map((f) => f.label);

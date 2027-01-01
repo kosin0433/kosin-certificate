@@ -21,7 +21,7 @@ export function parseRows(rows) {
   const col = (n, from = 0) => h.indexOf(n, from);
   const person = col('섬기는 분');
   const c = { noh: col('노회'), name: col('교회명'), pastor: col('담임목사'), tel: col('전화번호'), fax: col('팩스'), zip: col('우편번호'), addr: col('주소'),
-    person, duty1: col('직분1'), duty2: col('직분2'), home: person < 0 ? -1 : col('주소', person) };
+    person, duty1: col('직분1'), duty2: col('직분2'), home: person < 0 ? -1 : col('주소', person), homeZip: person < 0 ? -1 : col('우편번호', person) };
   const get = (r, i) => (i < 0 ? '' : r[i] || '');
   const map = new Map();
   for (const r of rows.slice(at + 1)) {
@@ -29,12 +29,12 @@ export function parseRows(rows) {
     if (!name) continue;
     const key = `${get(r, c.noh)}|${name}|${get(r, c.addr)}`;
     if (!map.has(key)) {
-      map.set(key, { name, presbytery: get(r, c.noh), pastor: get(r, c.pastor), fax: get(r, c.fax).replace(/\(F\)$/i, ''), zip: get(r, c.zip), addr: get(r, c.addr), people: [] });
+      map.set(key, { name, presbytery: get(r, c.noh), pastor: get(r, c.pastor), tel: get(r, c.tel), fax: get(r, c.fax).replace(/\(F\)$/i, ''), zip: get(r, c.zip), addr: get(r, c.addr), people: [] });
     }
     const who = get(r, c.person);
     const duty = get(r, c.duty1);
     if (who && /목사|강도사|전도사/.test(duty)) {
-      const p = { name: who, role: get(r, c.duty2) || duty, addr: get(r, c.home) };
+      const p = { name: who, role: get(r, c.duty2) || duty, addr: get(r, c.home), zip: get(r, c.homeZip) };
       const list = map.get(key).people;
       if (!list.some((x) => x.name === p.name && x.role === p.role)) list.push(p);
     }
