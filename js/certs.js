@@ -135,6 +135,8 @@ export const presbyteryFull = (v) => { const s = clean(v); return s && !s.endsWi
 
 /** 숫자만 뽑아 앞 7자리까지만 남깁니다. */
 export const rrnHead = (v) => String(v ?? '').replace(/\D/g, '').slice(0, 7);
+/** 생년월일 여섯 자리만 있으면 일곱째 숫자는 1로 봅니다. */
+export const rrnOrOne = (v) => { const d = rrnHead(v); return d.length === 6 ? `${d}1` : d; };
 export const maskRrn = (v) => { const d = rrnHead(v); return d.length === 7 ? `${d.slice(0, 6)}-${d[6]}******` : d.length === 6 ? `${d}-*******` : ''; };
 export const fullRrn = (v) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length === 13 ? `${d.slice(0, 6)}-${d.slice(6)}` : ''; };
 

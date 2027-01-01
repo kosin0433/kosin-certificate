@@ -1,4 +1,4 @@
-import { TYPES, CERTS, MAX_CAREER, fieldsFor, prepare, missing, maskRrn, rrnHead, fullRrn, churchFull, presbyteryFull, DENOM, withoutDenom, printedChurch } from './certs.js';
+import { TYPES, CERTS, MAX_CAREER, fieldsFor, prepare, missing, maskRrn, rrnHead, rrnOrOne, fullRrn, churchFull, presbyteryFull, DENOM, withoutDenom, printedChurch } from './certs.js';
 import { preview, makePdf, readAsset } from './render.js';
 import * as G from './google.js';
 import { Ledger, DEFAULTS, TakenError, pad, parseNumber } from './ledger.js';
@@ -57,8 +57,9 @@ function field(f) {
   if (f.key === 'rrn') {
     input.inputMode = 'numeric'; input.placeholder = '8001011';
     const hint = el('p', { id: 'rrnHint', className: 'hint' });
-    const tell = () => { hint.textContent = input.value.length === 6 ? '생년월일만 있습니다. 일곱째 숫자를 이어서 적어야 발급됩니다. (남 1, 여 2, 2000년 이후 출생은 남 3, 여 4)' : ''; };
-    input.oninput = () => { input.value = rrnHead(input.value); S.form.rrn = input.value; tell(); later(); };
+    const tell = () => { hint.textContent = S.form.rrnAuto ? '뒷자리 첫 숫자에 1을 넣었습니다. 여자는 2, 2000년 이후 출생은 남 3, 여 4로 고쳐 주세요.' : ''; };
+    input.oninput = () => { input.value = rrnHead(input.value); S.form.rrnAuto = input.value.length === 6; S.form.rrn = rrnOrOne(input.value); tell(); later(); };
+    input.onchange = () => { input.value = S.form.rrn; }; // 적는 동안에는 일곱째 숫자를 이어서 칠 수 있게 두고, 칸을 벗어날 때 1을 보여 줌
     tell();
     return el('div', {}, el('label', {}, f.label, input), hint);
   }
@@ -270,6 +271,7 @@ function fillFrom(raw, url = '') {
   $('applyText').value = a.text;
   S.form = { ...blankForm(), source: hideRrn(url) };
   for (const k of ['church', 'presbytery', 'name', 'churchAddr', 'addr', 'role', 'rrn', 'purpose', 'email', 'fax']) if (a[k]) S.form[k] = a[k];
+  S.form.rrnAuto = S.form.rrn?.length === 6; S.form.rrn = rrnOrOne(S.form.rrn);
   if (a.copies && /\d/.test(a.copies)) S.form.copies = a.copies;
   if (a.sex) S.form.sex = a.sex.includes('여') ? '여' : '남';
   if (a.methods.length) S.form.methods = a.methods;
@@ -279,7 +281,7 @@ function fillFrom(raw, url = '') {
   fillPost();
   if (a.types.length) { S.types = new Set(a.types); [S.shown] = a.types; }
   clearFull(); showTab('make'); drawTypes(); drawFields(); draw();
-  const only6 = a.rrn?.length === 6 ? '\n생년월일만 있어 주민등록번호 일곱째 숫자는 직접 적어 주세요.' : '';
+  const only6 = S.form.rrnAuto ? '\n생년월일만 있어 주민등록번호 뒷자리 첫 숫자에 1을 넣었습니다.' : '';
   notice(a.church ? `신청 글에서 칸을 채웠습니다. 맞는지 확인해 주세요.${only6}` : '신청 글에서 교회명을 찾지 못했습니다. 칸을 직접 채워 주세요.', !a.church);
 }
 
