@@ -738,16 +738,19 @@ async function saveManual() {
   } catch (e) { $('manualError').textContent = `저장하지 못했습니다. ${e.message}`; } finally { $('manualSave').disabled = false; }
 }
 /** 게시판 글은 한 쪽씩 나누어 옵니다. 앞서 불러온 신청에 더합니다. */
-async function receiveList(items, { failed, start, more, oldMark }) {
-  if (start) S.got = { n: 0, failed: 0, added: 0 };
+async function receiveList(items, { failed, start, more, oldMark, stopped, left, old }) {
+  if (start) S.got = { n: 0, failed: 0 };
   const got = S.got; got.n += items.length; got.failed += failed; got.noNumber = items.length ? items.every((x) => !x.no) : got.noNumber;
-  Inbox.addBoard(items);
+  Inbox.addBoard(items); Inbox.addNumbers(old); got.old = (got.old || 0) + old.length;
   if (start) showTab('inbox'); else drawInbox();
-  const say = (extra = '', bad = false) => notice(got.n ? [`게시판에서 신청 글 ${got.n}건을 가져왔습니다.`, got.failed ? `${got.failed}건은 읽지 못했습니다.` : '', more ? '다음 쪽을 더 읽는 중입니다.' : '', extra,
-    more || !got.noNumber ? '' : oldMark ? '게시판 번호는 예전 북마크라서 오지 않았습니다. 설정에서 북마크를 다시 끌어다 놓아 주세요.' : '게시판 번호는 목록에서 찾지 못했습니다.'].filter(Boolean).join(' ') : '게시판에서 신청 글을 읽지 못했습니다. 증명서신청 목록 화면에서 북마크를 눌러 주세요.', !got.n || got.failed > 0 || bad);
+  const say = (extra = '', bad = false) => notice([
+    got.n ? `게시판에서 새 신청 ${got.n}건을 가져왔습니다.` : got.old && !got.failed ? '새로 올라온 신청이 없습니다.' : got.failed ? '' : '게시판에서 신청 글을 읽지 못했습니다. 증명서신청 목록 화면에서 북마크를 눌러 주세요.',
+    more ? '나머지를 천천히 읽는 중입니다. 게시판 창을 닫지 말아 주세요.' : '',
+    stopped ? `홈페이지가 답하지 않아(${stopped}) 바로 멈췄습니다. 남은 ${left}건은 한참 뒤에 다시 불러와 주세요.` : got.failed ? `${got.failed}건은 읽지 못했습니다.` : '', extra,
+    more || !got.noNumber ? '' : oldMark ? '게시판 번호는 예전 북마크라서 오지 않았습니다. 설정에서 북마크를 다시 끌어다 놓아 주세요.' : '게시판 번호는 목록에서 찾지 못했습니다.'].filter(Boolean).join(' '), got.failed > 0 || (!got.n && !got.old) || bad);
   say();
   if (!G.signedIn()) { if (got.n && !more) say('로그인하면 드라이브에 저장되어 계속 남습니다.'); return; }
-  try { got.added += await Inbox.syncBoard(); if (S.got === got && got.n && !more) say(`새로 들어온 신청은 ${got.added}건입니다.`); drawInbox(); } catch (e) { say(`드라이브에 저장하지 못했습니다. 「새로 불러오기」를 눌러 주세요. ${e.message}`, true); }
+  try { await Inbox.syncBoard(); drawInbox(); } catch (e) { say(`드라이브에 저장하지 못했습니다. 「새로 불러오기」를 눌러 주세요. ${e.message}`, true); }
 }
 
 // ---------------------------------------------------------------- 설정
@@ -854,11 +857,16 @@ $('bookmarklet').onclick = (e) => { e.preventDefault(); notice('누르지 말고
 window.addEventListener('beforeunload', (e) => { if (S.busy || S.jobs.some((j) => !j.done)) e.preventDefault(); });
 
 syncLogin(); drawState(); drawVault(); drawSettings(); drawTypes(); drawFields(); draw();
-listen(fillFrom, receiveList);
-G.borrow(() => { // 다른 창에서 로그아웃함: 발급하던 중이 아니면 이 창의 자료도 지웁니다.
+const askKnown = async () => { // 로그인을 이어받고 드라이브의 신청함까지 읽은 뒤에 답함
+  try { await borrowed; if (G.signedIn()) await Inbox.syncBoard(); } catch { /* 못 읽으면 이 창에 있는 것만 */ }
+  return Inbox.knownPosts();
+};
+const borrowed = G.borrow(() => { // 다른 창에서 로그아웃함: 발급하던 중이 아니면 이 창의 자료도 지웁니다.
   if (!S.busy && S.jobs.every((j) => j.done)) { window.location.reload(); return; }
   Vault.lock(); S.keep = null; clearFull(); syncLogin(); drawState(); drawVault(); notice('다른 창에서 로그아웃했습니다. 다시 로그인해 주세요.', true);
-}).then((ok) => ok && !S.busy && run('', async () => {
+});
+listen(fillFrom, receiveList, askKnown);
+borrowed.then((ok) => ok && !S.busy && run('', async () => {
   syncLogin(); await loadAll();
   return $('notice').textContent || '열려 있는 창의 로그인을 이어받았습니다.';
 }));

@@ -30,6 +30,10 @@ const merge = (old, add) => { // 새로 읽은 것에 글 번호가 없으면 �
   return [...map.values()].filter((x) => !removed.has(x.source)).sort((a, b) => serial(b) - serial(a)); // 새 글이 위
 };
 export const boardList = () => merge(board, waiting);
+/** 신청함에 있거나 지운 글의 번호. 불러올 때 이 글들은 다시 읽지 않습니다. */
+export const knownPosts = () => [...new Set([...removed, ...boardList().map((x) => x.source)])].map((u) => u.match(/(\d+)\D*$/)?.[1]).filter(Boolean);
+/** 이미 있는 글에 빠져 있던 게시판 번호를 채웁니다. */
+export const addNumbers = (old) => { const no = new Map(old.filter((x) => x.no).map((x) => [x.source, x.no])); addBoard(boardList().filter((x) => no.has(x.source) && x.no !== no.get(x.source)).map((x) => ({ ...x, no: no.get(x.source) }))); };
 export const addBoard = (items) => { waiting = merge(waiting, items); };
 const readBoard = async () => { removed = new Set(await readJson('inbox-hidden')); board = await readJson('inbox-board'); };
 /** 드라이브의 것을 다시 읽어 합칩니다. 저장하지 못하면 이 창에는 그대로 남습니다. */
@@ -37,9 +41,7 @@ export const syncBoard = () => inTurn(async () => {
   await readBoard();
   const now = waiting; const next = merge(board, now);
   if (now.length && JSON.stringify(next) !== JSON.stringify(board)) await writeJson('inbox-board', '게시판 신청(웹).json', next);
-  const added = next.length - board.length;
   board = next; waiting = waiting.filter((x) => !now.includes(x));
-  return added;
 });
 /** 고른 신청을 신청함에서 지웁니다. 홈페이지의 글과 발급대장은 그대로입니다. */
 export const remove = (sources) => inTurn(async () => {
