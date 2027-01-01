@@ -32,10 +32,13 @@ const idle = (page, re) => page.waitForFunction((s) => document.body.style.curso
 async function setup(page) {
   await page.click('#login'); await page.waitForSelector('#ledgerCreate:visible');
   await page.click('#ledgerCreate'); await idle(page, /만들었습니다/);
-  await page.fill('[name="set-총회장"]', '아무개'); await page.click('#saveSettings'); await idle(page, /저장했습니다/);
+  await page.fill('[name="set-총회장"]', '아무개');
   await page.setInputFiles('#fileLetterhead', { name: 'l.png', mimeType: 'image/png', buffer: await png(page, '#def') }); await idle(page, /드라이브에/);
   await page.setInputFiles('#fileSeal', { name: 's.png', mimeType: 'image/png', buffer: await png(page, '#c33') }); await idle(page, /드라이브에/);
   await page.setInputFiles('#fileAddress', { name: 'a.xls', mimeType: 'application/vnd.ms-excel', buffer: Buffer.from(ADDRESS) }); await idle(page, /1곳/);
+  // 파일을 넣어도 적어 둔 총회장 이름이 지워지지 않아야 합니다.
+  await page.click('#saveSettings'); await idle(page, /저장했습니다/);
+  assert.equal(await page.inputValue('[name="set-총회장"]'), '아무개');
 }
 async function fill(page) {
   await page.click('[data-tab=make]'); await page.fill('#applyText', APPLY); await page.click('#readApply');

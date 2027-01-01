@@ -30,7 +30,9 @@ export class FakeGoogle {
     const bad = (status, message) => route.fulfill({ status, json: { error: { message } } });
     if (q.headers().authorization !== 'Bearer T') return bad(403, 'no token');
     if (p === '/drive/v3/about') return ok({ user: { emailAddress: 'office@example.com' } });
-    if (p.startsWith('/upload/gmail/')) { this.mails.push(q.postData()); return ok({ id: 'm1' }); }
+    // 실제 구글처럼: /upload/gmail 은 메일이 나가도 브라우저가 답을 읽지 못합니다.
+    if (p.startsWith('/upload/gmail/')) { this.mails.push(q.postData()); return route.abort(); }
+    if (p === '/gmail/v1/users/me/messages/send') { this.mails.push(Buffer.from(q.postDataJSON().raw, 'base64url').toString()); return ok({ id: 'm1' }); }
     if (p.startsWith('/upload/drive/v3/files')) {
       if (this.failUpload > 0) { this.failUpload -= 1; return bad(500, '일부러 낸 오류'); }
       const raw = q.postDataBuffer(); const s = raw.toString('latin1'); const b = s.match(/^--(\S+)/)[1];

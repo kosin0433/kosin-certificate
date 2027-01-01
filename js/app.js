@@ -323,6 +323,9 @@ function drawState() {
   for (const [r, [id]] of Object.entries(ASSETS)) $(`state${id}`).textContent = S.images[r] ? '들어 있습니다.' : '아직 없습니다.';
   $('stateAddress').textContent = S.book.length ? `교회 ${S.book.length}곳 (${S.bookName || ''})` : '아직 없습니다.';
   $('ledgerLink').hidden = !S.ledger; if (S.ledger) $('ledgerLink').href = S.ledger.url;
+}
+/** 저장한 값으로 문구 칸을 다시 그립니다. 적는 중인 내용이 지워지므로 저장된 값을 새로 읽었을 때만 부릅니다. */
+function drawSettings() {
   $('settingFields').replaceChildren(...Object.keys(DEFAULTS).map((k) => el('label', {}, { 총회장: '총회장 이름', 메일제목: '메일 제목', 메일본문: '메일 내용' }[k] || k,
     k === '메일본문' ? el('textarea', { rows: 7, name: `set-${k}`, value: S.settings[k] }) : el('input', { name: `set-${k}`, value: S.settings[k] }))));
 }
@@ -337,7 +340,7 @@ async function loadAll() {
   for (const role of Object.keys(ASSETS)) { const f = await G.findByRole(role); if (f) S.images[role] = await readAsset(await G.download(f.id)); }
   const a = await G.findByRole('address');
   if (a) { const j = JSON.parse(await (await G.download(a.id)).text()); S.book = j.book; S.bookName = j.name; }
-  drawState(); drawFields(); draw();
+  drawState(); drawSettings(); drawFields(); draw();
   if (!$('tab-ledger').hidden) await loadRows();
 }
 const login = () => {
@@ -358,7 +361,7 @@ $('login').onclick = login; $('readApply').onclick = () => fillFrom($('applyText
 $('useFull').onchange = (e) => { $('fullBox').hidden = !e.target.checked; $('rrnFull').value = ''; };
 $('draft').onclick = draftPdf; $('approve').onclick = approve; $('reset').onclick = reset;
 $('ledgerReload').onclick = () => run('', loadRows); $('ledgerQuery').oninput = drawRows;
-$('ledgerCreate').onclick = () => run('발급대장을 만들고 번호 중복 방지를 점검하는 중입니다.', async () => { S.ledger = await Ledger.open() || await Ledger.create(); S.settings = await S.ledger.settings(); drawState(); return '발급대장을 만들었습니다. 총회장 이름을 적고 저장해 주세요.'; });
+$('ledgerCreate').onclick = () => run('발급대장을 만들고 번호 중복 방지를 점검하는 중입니다.', async () => { S.ledger = await Ledger.open() || await Ledger.create(); S.settings = await S.ledger.settings(); drawState(); drawSettings(); return '발급대장을 만들었습니다. 총회장 이름을 적고 저장해 주세요.'; });
 $('saveSettings').onclick = () => run('저장하는 중입니다.', async () => {
   const s = Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, document.querySelector(`[name="set-${k}"]`).value]));
   if (S.ledger) await S.ledger.saveSettings(s);
@@ -372,6 +375,6 @@ $('bookmarklet').href = bookmarklet(window.location.origin + window.location.pat
 $('bookmarklet').onclick = (e) => { e.preventDefault(); notice('누르지 말고 북마크 줄로 끌어다 놓아 주세요.'); };
 window.addEventListener('beforeunload', (e) => { if (S.busy || S.jobs.some((j) => !j.done)) e.preventDefault(); });
 
-syncLogin(); drawState(); drawTypes(); drawFields(); draw();
+syncLogin(); drawState(); drawSettings(); drawTypes(); drawFields(); draw();
 listen(fillFrom);
 G.warmUp().catch((e) => notice(e.message, true));
