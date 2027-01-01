@@ -1,5 +1,7 @@
 // 기울어진 직인 그림 바로 세우기. 돌리기만 하고 모양과 크기는 바꾸지 않습니다.
-const FINE = 3; // 돌린 뒤에도 선이 뭉개지지 않게 세 배로 크게 그립니다.
+import { writeMm } from './scan.js';
+
+const SHARP = 900; // 작은 그림은 돌린 뒤에도 선이 뭉개지지 않게 이만큼(최대 세 배) 크게 그립니다.
 
 /** 네모난 직인의 네 변이 기운 정도를 재어, 바로 세우려면 시계 방향으로 몇 도 돌릴지 알려 줍니다. 재기 어려우면 0 */
 export function measureTilt(bitmap) {
@@ -32,10 +34,11 @@ export function measureTilt(bitmap) {
 }
 
 /** 시계 방향으로 deg 도 돌린 새 그림 */
-export async function rotate(bitmap, deg) {
-  const w = bitmap.width; const h = bitmap.height; const c = Object.assign(document.createElement('canvas'), { width: w * FINE, height: h * FINE }); const g = c.getContext('2d');
+export async function rotate(bitmap, deg, mm) {
+  const w = bitmap.width; const h = bitmap.height; const FINE = Math.min(3, Math.max(1, SHARP / Math.max(w, h))); const c = Object.assign(document.createElement('canvas'), { width: w * FINE, height: h * FINE }); const g = c.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high';
   g.translate(c.width / 2, c.height / 2); g.rotate((deg * Math.PI) / 180); g.scale(FINE, FINE); g.drawImage(bitmap, -w / 2, -h / 2);
   const blob = await new Promise((k) => { c.toBlob(k, 'image/png'); });
-  return { mime: 'image/png', bytes: new Uint8Array(await blob.arrayBuffer()) };
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return mm ? { mime: 'image/png', bytes: writeMm(bytes, mm), mm } : { mime: 'image/png', bytes };
 }

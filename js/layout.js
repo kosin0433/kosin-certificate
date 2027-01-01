@@ -27,6 +27,12 @@ export function wrap(text, width, size, bold, measure) {
   return out;
 }
 
+/** 직인 한 개. 실제 크기(mm)를 알면 그 크기로, 모르면 정해 둔 크기로 찍습니다. 칸보다 크면 칸에 맞춥니다. */
+function stamped(name, asset, { cx, cy, size, maxW, maxH }) {
+  const pt = 72 / 25.4; let [w, h] = asset.mm ? [asset.mm.w * pt, asset.mm.h * pt] : [size, size];
+  const k = Math.min(1, maxW / w, maxH / h); w *= k; h *= k;
+  return { t: 'image', name, x: cx - w / 2, y: cy - h / 2, w, h, fit: true, multiply: true };
+}
 /**
  * @param type 종류, @param d prepare() 결과
  * @param o {number, date: Date, president, measure, images:{letterhead,seal,churchSeal}}
@@ -72,7 +78,7 @@ export function layout(type, d, o) {
   if (c.churchSeal) {
     const b = { x1: 235, x2: 396, y1: 206, y2: 315 };
     line(b.x1, b.y1, b.x2, b.y1); line(b.x1, b.y2, b.x2, b.y2); line(b.x1, b.y1, b.x1, b.y2); line(b.x2, b.y1, b.x2, b.y2);
-    if (o.images.churchSeal) ops.push({ t: 'image', name: 'churchSeal', x: 265.5, y: 210.5, w: 100, h: 100, fit: true, multiply: true });
+    if (o.images.churchSeal) ops.push(stamped('churchSeal', o.images.churchSeal, { cx: 315.5, cy: 260.5, size: 100, maxW: b.x2 - b.x1 - 2, maxH: b.y2 - b.y1 - 2 }));
   }
 
   const st = c.statement(d);
@@ -83,6 +89,6 @@ export function layout(type, d, o) {
   const t = o.date;
   text(`${t.getFullYear()}   년       ${t.getMonth() + 1}   월       ${t.getDate()}   일`, mid + 14, dy, { bold: true, align: 'center' });
   text(`대 한 예 수 교 장 로 회 고 신 총 회   총 회 장   ${[...(o.president || '').replace(/\s/g, '')].join('  ')}   인`, 462, 691, { size: 14.1, bold: true, align: 'right' });
-  if (o.images.seal) ops.push({ t: 'image', name: 'seal', x: 437, y: 649, w: 84, h: 84, fit: true, multiply: true });
+  if (o.images.seal) ops.push(stamped('seal', o.images.seal, { cx: 479, cy: 691, size: 84, maxW: 160, maxH: 160 }));
   return { ops, overflow };
 }

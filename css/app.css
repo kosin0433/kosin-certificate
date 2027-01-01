@@ -19,7 +19,8 @@ input.bad { border-color: #b3261e; }
 #notice { margin: 12px 24px 0; padding: 10px 14px; border-radius: 6px; background: #e3f2f8; white-space: pre-line; } #notice.error { background: #fdecea; color: #8c1d18; }
 #tab-make { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(360px, 1fr); gap: 24px; padding: 20px 24px; max-width: 1400px; margin: auto; align-items: start; }
 .form { display: grid; gap: 16px; } .paper { position: sticky; top: 16px; }
-#sheet svg { display: block; width: 100%; max-height: calc(100vh - 110px); background: #fff; border: 1px solid var(--line); }
+/* A4 용지 한 장. 창 높이에 맞춰 줄이되 210:297 을 지켜 용지 밖 흰 자리가 생기지 않게 함 */
+#sheet svg { display: block; width: min(100%, calc((100vh - 120px) * 210 / 297)); min-width: min(100%, 320px); aspect-ratio: 210 / 297; margin: 0 auto 12px; background: #fff; box-shadow: 0 0 0 1px #b9bec6, 0 4px 16px rgb(0 0 0 / .22); }
 #sheet text { white-space: pre; }
 .multiply { mix-blend-mode: multiply; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .wide { grid-column: 1 / -1; }
