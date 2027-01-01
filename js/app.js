@@ -599,7 +599,7 @@ function viewLabels() {
   const view = $('labelView'); const kind = $('labelKind').value; const list = labels.filter((p) => p.on); $('labelError').textContent = '';
   if (!list.length) { view.replaceChildren(); return; }
   let start; try { start = labelStart(); } catch (e) { view.replaceChildren(); $('labelError').textContent = e.message; return; }
-  const pages = labelPages(list, kind, start); const sheets = pages.map((page) => el('div', { className: 'sheet' }, page)); view.replaceChildren(...sheets);
+  const pages = labelPages(list, kind, start, $('labelTel').checked); const sheets = pages.map((page) => el('div', { className: 'sheet' }, page)); view.replaceChildren(...sheets);
   const scale = Math.min(1, (view.clientWidth - 20) / pages[0].offsetWidth);
   pages.forEach((page, n) => {
     for (let k = 0; k < perPage(kind); k += 1) { const at = n * perPage(kind) + k + 1; if (at < start || at >= start + list.length) { const c = el('div', { className: 'cell', textContent: k + 1 }); Object.assign(c.style, place(kind, k)); page.append(c); } }
@@ -629,12 +629,15 @@ const withLabels = (fn) => async () => {
 };
 $('labelKind').replaceChildren(...Object.keys(LABELS).map((k) => el('option', { value: k, textContent: k })));
 $('labelKind').value = Object.keys(LABELS)[1];
-$('labelKind').onchange = viewLabels; $('labelStart').oninput = viewLabels;
+$('labelKind').onchange = viewLabels; $('labelTel').onchange = viewLabels; $('labelStart').oninput = viewLabels;
 $('labelPrint').onclick = withLabels((list) => {
-  const pages = labelPages(list, $('labelKind').value, labelStart());
+  const pages = labelPages(list, $('labelKind').value, labelStart(), $('labelTel').checked);
   $('labelDialog').close(); printNodes(pages);
 });
-$('labelExcel').onclick = withLabels((list) => save(addressSheet(list), `우편주소_${ymd(today())}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));
+$('labelExcel').onclick = withLabels((list) => {
+  save(addressSheet(list), `우체국주소_${ymd(today())}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  const none = list.filter((p) => !p.tel).length; if (none) $('labelError').textContent = `엑셀을 받았습니다. 전화번호가 빈 곳이 ${none}건 있습니다. 위에서 적고 다시 받으셔도 됩니다.`;
+});
 $('labelCopy').onclick = withLabels(async (list) => { await navigator.clipboard.writeText(list.map((p) => [`(${p.zip}) ${p.addr}`, p.to, p.tel].filter(Boolean).join('\n')).join('\n\n')); $('labelDialog').close(); notice('주소를 복사했습니다.'); });
 
 // ---------------------------------------------------------------- 발급대장 화면

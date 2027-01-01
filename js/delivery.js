@@ -56,7 +56,7 @@ export function place(kind, k) {
   return { width: `${w}mm`, height: `${h}mm`, left: `${left + (k % cols) * step}mm`, top: `${top + Math.floor(k / cols) * h}mm` };
 }
 /** 라벨 쪽들을 만듭니다. start 는 첫 장에서 몇 번째 칸부터 찍을지(쓰던 라벨 용지를 이어 쓸 때). */
-export function labelPages(list, kind, start = 1) {
+export function labelPages(list, kind, start = 1, withTel = false) {
   const [w, , cols, rows] = LABELS[kind];
   const size = cols * rows;
   const div = (cls, text) => { const e = document.createElement('div'); e.className = cls; if (text) e.textContent = text; return e; };
@@ -67,14 +67,16 @@ export function labelPages(list, kind, start = 1) {
     const k = at % size;
     const box = div(`label${w < 80 ? ' small' : ''}`);
     Object.assign(box.style, place(kind, k));
-    box.append(div('addr', p.addr), div('to', /(귀하|귀중|앞)$/.test(p.to) ? p.to : `${p.to} 귀하`), div('tel', p.tel), div('zip', p.zip));
+    box.append(div('addr', p.addr), div('to', /(귀하|귀중|앞)$/.test(p.to) ? p.to : `${p.to} 귀하`), ...(withTel && p.tel ? [div('tel', p.tel)] : []), div('zip', p.zip));
     pages[Math.floor(at / size)].append(box);
   });
   return pages;
 }
+/** 우체국에 주는 엑셀의 칸: [이름, 값, 너비]. 우체국 양식이 따로 있으면 여기만 고칩니다. */
+const POST_COLUMNS = [['받는 사람', 'to', 30], ['우편번호', 'zip', 10], ['주소', 'addr', 60], ['전화번호', 'tel', 16]];
 export function addressSheet(list) {
-  const ws = window.XLSX.utils.aoa_to_sheet([['우편번호', '주소', '받는 사람', '전화번호', '증명서 번호'], ...list.map((p) => [p.zip, p.addr, p.to, p.tel, p.numbers.join(', ')])]);
-  ws['!cols'] = [10, 60, 30, 16, 24].map((wch) => ({ wch }));
+  const ws = window.XLSX.utils.aoa_to_sheet([POST_COLUMNS.map(([t]) => t), ...list.map((p) => POST_COLUMNS.map(([, k]) => p[k]))]);
+  ws['!cols'] = POST_COLUMNS.map(([, , wch]) => ({ wch }));
   const wb = window.XLSX.utils.book_new();
   window.XLSX.utils.book_append_sheet(wb, ws, '우편 주소');
   return new Uint8Array(window.XLSX.write(wb, { type: 'array', bookType: 'xlsx' }));
