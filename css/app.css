@@ -52,3 +52,11 @@ dialog { width: min(560px, 94vw); border: 1px solid var(--line); border-radius: 
   body.printing #print { display: block; }
   #print svg { display: block; width: 210mm; height: 297mm; break-after: page; break-inside: avoid; } #print svg:last-child { break-after: auto; height: 296.9mm; }
 }
+@media print {
+  .labels { position: relative; width: 210mm; height: 296.9mm; break-after: page; overflow: hidden; } .labels:last-child { break-after: auto; }
+  .label { position: absolute; box-sizing: border-box; padding: 3mm 5mm; display: flex; flex-direction: column; justify-content: center; gap: .8mm; overflow: hidden; color: #000; font: 11pt/1.35 NanumGothicCert, sans-serif; word-break: keep-all; }
+  .label .to { font-size: 13pt; font-weight: 700; } .label .zip { font-size: 13pt; letter-spacing: .25em; }
+  .label.small { padding: 2mm 3mm; font-size: 9pt; } .label.small .to, .label.small .zip { font-size: 10.5pt; }
+}
+#labelList { max-height: 40vh; overflow: auto; margin-bottom: 10px; } #labelList span { white-space: pre-line; } #labelList .check { align-items: flex-start; } #labelList input { margin-top: 5px; }
+.post { margin-top: 8px; } #paperNote .chips { display: inline-flex; }

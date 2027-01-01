@@ -4,14 +4,12 @@ import * as G from './google.js';
 import { Ledger, DEFAULTS, TakenError, pad, parseNumber } from './ledger.js';
 import { parseApplication, hideRrn, bookmarklet, listen } from './apply.js';
 import { parseAddressBook, search } from './address.js';
+import { METHODS, PAPER, onPaper, asPdf, blankPost, splitZip, destText, methodsOf, emailOf, postOf, remaining, sentChange, LABELS, perPage, labelPages, addressSheet } from './delivery.js';
 import { sendMail, validEmail } from './mail.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const METHODS = ['우편', '팩스', '이메일', '게시판'];
-/** 우편과 팩스는 레터지가 이미 찍힌 종이에 인쇄하므로 레터지 그림을 빼야 합니다. */
-const onPaper = (method) => method === '우편' || method === '팩스';
-const blankForm = () => ({ role: '담임목사', sex: '남', ordTitle: '목사', career: [{ from: '', to: '', what: '' }], purpose: '', copies: '1', method: '이메일', dest: '', source: '' });
+const blankForm = () => ({ role: '담임목사', sex: '남', ordTitle: '목사', career: [{ from: '', to: '', what: '' }], purpose: '', copies: '1', methods: ['이메일'], email: '', fax: '', post: blankPost(), source: '' });
 
 const S = { types: new Set(['소속']), shown: '소속', form: blankForm(), images: {}, book: [], ledger: null, settings: { ...DEFAULTS }, jobs: [], busy: false, rows: [] };
 
@@ -116,13 +114,37 @@ function drawTypes() {
 function drawFields() {
   $('fields').replaceChildren(...fieldsFor(S.types).map(field));
   const f = S.form;
-  const method = el('select', { name: 'method', onchange: (e) => { f.method = e.target.value; if ((f.method === '이메일') !== /@/.test(f.dest)) f.dest = ''; drawFields(); draw(); } }, ...METHODS.map((m) => el('option', { value: m, textContent: m })));
-  method.value = f.method;
-  const plain = (key, label) => el('label', {}, label, el('input', { name: key, value: f[key] || '', autocomplete: 'off', oninput: (e) => { f[key] = e.target.value; } }));
-  $('delivery').replaceChildren(plain('purpose', '용도'), plain('copies', '부수'), el('label', {}, '받는 방법', method),
-    plain('dest', { 이메일: '받을 이메일', 팩스: '받을 팩스번호', 우편: '받을 주소', 게시판: '받는 곳' }[f.method]));
+  const plain = (key, label, on = f, name = key) => el('label', {}, label, el('input', { name, value: on[key] || '', autocomplete: 'off', oninput: (e) => { on[key] = e.target.value; } }));
+  const pick = METHODS.map((m) => el('label', { className: 'check' }, el('input', { type: 'checkbox', name: 'method', value: m, checked: f.methods.includes(m), onchange: (e) => {
+    f.methods = METHODS.filter((x) => (x === m ? e.target.checked : f.methods.includes(x)));
+    if (m === '우편' && e.target.checked) fillPost();
+    drawFields(); draw();
+  } }), ` ${m}`));
+  const from = (t, kind) => el('button', { type: 'button', textContent: t, onclick: () => { fillPost(kind); drawFields(); } });
+  const post = el('fieldset', { className: 'wide' }, el('legend', { textContent: '우편 받을 곳' }),
+    el('div', { className: 'chips' }, from('교회 주소 넣기', 'church'), from('본인 주소 넣기', 'home')),
+    el('div', { className: 'grid post' }, plain('zip', '우편번호', f.post, 'postZip'), plain('tel', '전화번호', f.post, 'postTel'),
+      el('div', { className: 'wide' }, plain('addr', '주소', f.post, 'postAddr')), el('div', { className: 'wide' }, plain('to', '받는 사람', f.post, 'postTo'))));
+  $('delivery').replaceChildren(plain('purpose', '용도'), plain('copies', '부수'),
+    el('fieldset', { className: 'wide' }, el('legend', { textContent: '받는 방법 (여러 개 고를 수 있습니다)' }), el('div', { className: 'chips' }, ...pick)),
+    ...(f.methods.includes('이메일') ? [plain('email', '받을 이메일')] : []), ...(f.methods.includes('팩스') ? [plain('fax', '받을 팩스번호')] : []),
+    ...(f.methods.includes('우편') ? [post] : []));
   showHits();
   syncButtons();
+}
+/** 우편 주소 칸을 채웁니다. 손으로 적은 칸은 두고, 비었거나 자동으로 넣었던 칸만 바꿉니다. */
+function fillPost(kind) {
+  const f = S.form;
+  if (kind) { f.postKind = kind; f.post.addr = ''; f.post.zip = ''; }
+  const home = f.postKind === 'home';
+  const from = splitZip(home ? f.addr : f.churchAddr);
+  const auto = { addr: from.addr, zip: from.zip || (home ? f.homeZip : f.churchZip) || '',
+    to: [home ? '' : withoutDenom(printedChurch(f)), f.applicant || f.name].filter(Boolean).join(' '), tel: home ? '' : f.churchTel || '' };
+  const was = f.postAuto || {};
+  const own = (k) => f.post[k].trim() && f.post[k] !== was[k];
+  const ownAddr = own('addr') && f.post.addr !== auto.addr;
+  for (const k of Object.keys(auto)) if (!own(k) && !(k === 'zip' && ownAddr)) f.post[k] = auto[k];
+  f.postAuto = auto;
 }
 function showHits() {
   const box = $('bookHits');
@@ -137,8 +159,9 @@ function showHits() {
     for (const p of people) {
       buttons.push(el('button', { type: 'button', className: 'hit', textContent: `${presbyteryFull(b.presbytery)} ${withoutDenom(churchFull(b.name))} · ${p.name || '(담임 없음)'} ${p.role} · ${b.addr}`, onclick: () => {
         Object.assign(f, { church: b.name, presbytery: b.presbytery, churchAddr: b.addr, name: p.name, role: p.role || f.role, addr: p.addr });
-        if (f.method === '팩스' && !f.dest) f.dest = b.fax;
-        if (f.method === '우편' && !f.dest) f.dest = `(${b.zip}) ${b.addr}`;
+        Object.assign(f, { churchZip: b.zip, churchTel: b.tel || '', homeZip: p.zip || '' });
+        if (!f.fax || f.fax === f.faxAuto) { f.fax = b.fax; f.faxAuto = b.fax; }
+        fillPost();
         drawFields(); draw(); box.replaceChildren();
       } }));
     }
@@ -166,12 +189,16 @@ function planned(type) {
 // ---------------------------------------------------------------- 미리보기
 let timer; let turn = 0;
 const later = () => { clearTimeout(timer); timer = setTimeout(draw, 200); };
-const imagesFor = (form, paper = onPaper(form.method)) => ({ letterhead: paper ? null : S.images.letterhead, seal: S.images.seal, churchSeal: form.churchSeal });
+const paperView = () => onPaper(S.form.methods) && (S.paperView || !asPdf(S.form.methods));
+const imagesFor = (form, paper = paperView()) => ({ letterhead: paper ? null : S.images.letterhead, seal: S.images.seal, churchSeal: form.churchSeal });
 async function draw() {
   const me = ++turn;
   const types = TYPES.filter((t) => S.types.has(t));
   if (!S.types.has(S.shown)) [S.shown] = types;
-  $('paperNote').textContent = onPaper(S.form.method) ? `${S.form.method}: 레터지 종이에 인쇄하므로 레터지 그림을 뺐습니다.` : `${S.form.method}: PDF로 보내므로 레터지 그림이 들어갑니다.`;
+  const both = onPaper(S.form.methods) && asPdf(S.form.methods);
+  const view = (t, v) => el('button', { type: 'button', textContent: t, ariaPressed: String(paperView() === v), onclick: () => { S.paperView = v; draw(); } });
+  $('paperNote').replaceChildren(...(both ? [el('span', { className: 'chips' }, view('PDF용 (레터지 있음)', false), view('인쇄용 (레터지 없음)', true))]
+    : [paperView() ? '레터지 종이에 인쇄하므로 레터지 그림을 뺐습니다.' : 'PDF로 보내므로 레터지 그림이 들어갑니다.']));
   $('previewTabs').replaceChildren(...(types.length > 1 ? types.map((t) => el('button', { type: 'button', textContent: t, ariaPressed: String(t === S.shown), onclick: () => { S.shown = t; draw(); } })) : []));
   try {
     const job = S.jobs.find((j) => j.type === S.shown);
@@ -187,10 +214,14 @@ function fillFrom(raw, url = '') {
   const a = parseApplication(raw);
   $('applyText').value = a.text;
   S.form = { ...blankForm(), source: hideRrn(url) };
-  for (const k of ['church', 'presbytery', 'name', 'churchAddr', 'addr', 'role', 'rrn', 'purpose', 'method']) if (a[k]) S.form[k] = a[k];
+  for (const k of ['church', 'presbytery', 'name', 'churchAddr', 'addr', 'role', 'rrn', 'purpose', 'email', 'fax']) if (a[k]) S.form[k] = a[k];
   if (a.copies && /\d/.test(a.copies)) S.form.copies = a.copies;
   if (a.sex) S.form.sex = a.sex.includes('여') ? '여' : '남';
-  S.form.dest = { 이메일: a.email, 팩스: a.fax }[S.form.method] || '';
+  if (a.methods.length) S.form.methods = a.methods;
+  if (a.postAddr) { const p = splitZip(a.postAddr); Object.assign(S.form.post, { addr: p.addr, zip: p.zip || a.zip || '' }); }
+  S.form.applicant = a.to || ''; S.form.post.tel = a.tel || '';
+  if (a.postAddr) S.form.post.to = a.to || a.name || '';
+  fillPost();
   if (a.types.length) { S.types = new Set(a.types); [S.shown] = a.types; }
   clearFull(); showTab('make'); drawTypes(); drawFields(); draw();
   notice(a.church ? '신청 글에서 칸을 채웠습니다. 맞는지 확인해 주세요.' : '신청 글에서 교회명을 찾지 못했습니다. 칸을 직접 채워 주세요.', !a.church);
@@ -208,8 +239,8 @@ function readFull() {
 }
 const baseName = (type, form, number) => [number || '초안', withoutDenom(printedChurch(form)) || form.name, CERTS[type].file].filter(Boolean).join('_').replace(/[\\/:*?"<>|]/g, '');
 
-function save(bytes, name) {
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+function save(bytes, name, type = 'application/pdf') {
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
   el('a', { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
@@ -217,7 +248,7 @@ const paperName = (name) => `인쇄용_${name}`;
 const draftPdf = () => run('초안을 만드는 중입니다.', async () => {
   const type = S.shown;
   const job = S.jobs.find((j) => j.type === type);
-  if (job?.bytes) { if (onPaper(S.form.method)) save(job.paperBytes, paperName(job.name)); else save(job.bytes, job.name); return ''; }
+  if (job?.bytes) { if (paperView()) save(job.paperBytes, paperName(job.name)); else save(job.bytes, job.name); return ''; }
   save(await makePdf(type, prepare(S.form), { number: '', date: today(), president: S.settings.총회장, images: imagesFor(S.form) }), `${baseName(type, S.form)}.pdf`);
   return '번호가 없는 초안입니다.';
 });
@@ -230,7 +261,13 @@ async function startJobs() {
   const rrnFull = readFull();
   const types = TYPES.filter((t) => S.types.has(t));
   for (const t of types) { const m = missing(t, S.form); if (m.length) throw new Error(`${CERTS[t].file}에 빠진 칸이 있습니다: ${m.join(', ')}`); }
-  if (S.form.method === '이메일' && S.form.dest && !validEmail(S.form.dest.trim())) throw new Error('받을 이메일 주소를 확인해 주세요.');
+  const { methods, post } = S.form;
+  if (!methods.length) throw new Error('받는 방법을 하나 이상 골라 주세요.');
+  if (methods.includes('우편')) {
+    const no = [['우편번호', post.zip], ['주소', post.addr], ['받는 사람', post.to]].filter(([, v]) => !v.trim()).map(([k]) => k);
+    if (no.length) throw new Error(`우편 주소에 빠진 칸이 있습니다: ${no.join(', ')}`);
+  }
+  if (methods.includes('이메일') && S.form.email.trim() && !validEmail(S.form.email.trim())) throw new Error('받을 이메일 주소를 확인해 주세요.');
   if ($('certNo').value.trim() && !parseNumber($('certNo').value)) throw new Error('증명서 번호는 2027-0001처럼 적어 주세요.');
   await refreshNo(); draw();
   const manual = $('certNo').value.trim() !== S.auto;
@@ -244,8 +281,8 @@ async function startJobs() {
   }
   const who = `${printedChurch(S.form)} ${S.form.name}`.trim();
 
-  if (!window.confirm(`${who}\n${types.map((t, i) => `${numbers[i]}호 ${CERTS[t].file}`).join('\n')}\n\n${onPaper(S.form.method) ? `${S.form.method}: 레터지 종이에 인쇄 (레터지 그림 없음)` : `${S.form.method}: 레터지가 들어간 PDF`}\n${types.length}건을 승인하고 이 번호로 발급할까요?`)) return false;
-  const form = { ...S.form, career: S.form.career.map((c) => ({ ...c })) };
+  if (!window.confirm(`${who}\n${types.map((t, i) => `${numbers[i]}호 ${CERTS[t].file}`).join('\n')}\n\n${[[methods.filter((m) => PAPER.includes(m)), '레터지 종이에 인쇄'], [methods.filter((m) => !PAPER.includes(m)), '레터지가 들어간 PDF']].filter(([m]) => m.length).map(([m, t]) => `${m.join(', ')}: ${t}`).join('\n')}\n${types.length}건을 승인하고 이 번호로 발급할까요?`)) return false;
+  const form = { ...S.form, methods: [...methods], post: { ...post }, career: S.form.career.map((c) => ({ ...c })) };
   const common = { form, rrnFull, date: today(), president: S.settings.총회장, images: imagesFor(form, false), paperImages: imagesFor(form, true) };
   S.jobs = types.map((type, i) => ({ type, uid: crypto.randomUUID(), want: manual ? parseNumber(numbers[i]) : null, ...common }));
   clearFull();
@@ -259,7 +296,7 @@ async function issue(j) {
     await makePdf(j.type, prepare(f), { ...j, number: '0000-0000' });
     const record = {
       발급일: ymd(j.date), 종류: j.type, 교회명: withoutDenom(printedChurch(f)), 노회: presbyteryFull(f.presbytery || f.ordPresbytery), 성명: f.name,
-      '주민등록번호(가림)': hasRrn ? maskRrn(f.rrn) : '', 용도: f.purpose, 부수: f.copies, 받는방법: f.method, 받는곳: f.dest, 승인일시: stamp(), 승인자: G.currentAccount(),
+      '주민등록번호(가림)': hasRrn ? maskRrn(f.rrn) : '', 용도: f.purpose, 부수: f.copies, 받는방법: f.methods.join(', '), 받는곳: destText(f), 승인일시: stamp(), 승인자: G.currentAccount(),
       신청글: f.source, 비고: [j.rrnFull && hasRrn ? '전체 번호로 발급' : '', differs(f) ? `주소록 이름: ${withoutDenom(churchFull(f.church))}` : ''].filter(Boolean).join(' / '), 처리ID: j.uid };
     try { j.number = await S.ledger.claim(j.want?.year || j.date.getFullYear(), record, j.want?.n); } catch (e) {
       if (!(e instanceof TakenError)) throw e;
@@ -280,7 +317,7 @@ async function issue(j) {
     const folder = await G.ensureFolder(`type-${j.type}`, CERTS[j.type].file, await G.rootFolder());
     j.link = (await G.upload({ name: j.name, blob: new Blob([masked], { type: 'application/pdf' }), parent: folder, role: `cert-${j.uid}` })).webViewLink;
   }
-  if (onPaper(f.method) && !j.paperSaved) { // 나중에 발급대장에서 다시 인쇄할 수 있게
+  if (onPaper(f.methods) && !j.paperSaved) { // 나중에 발급대장에서 다시 인쇄할 수 있게
     const bytes = j.full ? await makePdf(j.type, prepare(f), paper) : j.paperBytes;
     const folder = await G.ensureFolder(`type-${j.type}`, CERTS[j.type].file, await G.rootFolder());
     await G.upload({ name: paperName(j.name), blob: new Blob([bytes], { type: 'application/pdf' }), parent: folder, role: `print-${j.uid}` });
@@ -299,7 +336,10 @@ const approve = () => run('발급하는 중입니다. 창을 닫지 마세요.',
 });
 async function printJobs(jobs) {
   await Promise.all(jobs.flatMap((j) => [...j.paperSvg.querySelectorAll('image')]).map((i) => { const p = new Image(); p.src = i.getAttribute('href'); return p.decode(); }));
-  $('print').replaceChildren(...jobs.map((j) => j.paperSvg.cloneNode(true)));
+  printNodes(jobs.map((j) => j.paperSvg.cloneNode(true)));
+}
+function printNodes(nodes) {
+  $('print').replaceChildren(...nodes);
   document.body.classList.add('printing');
   window.addEventListener('afterprint', () => { document.body.classList.remove('printing'); $('print').replaceChildren(); }, { once: true });
   window.print();
@@ -307,14 +347,16 @@ async function printJobs(jobs) {
 function drawResult() {
   const done = S.jobs.filter((j) => j.done);
   if (!S.jobs.length) { $('result').replaceChildren(); return; }
-  const text = `신청하신 ${done.map((j) => CERTS[j.type].file).join(', ')}가 발급되었습니다. ${{ 이메일: '이메일로 보내드렸습니다.', 팩스: '팩스로 보내드렸습니다.', 우편: '우편으로 보내드렸습니다.', 게시판: '' }[S.form.method]}`.trim();
-  const paper = onPaper(S.form.method);
+  const text = `신청하신 ${done.map((j) => CERTS[j.type].file).join(', ')}가 발급되었습니다. ${[['이메일', '이메일'], ['팩스', '팩스'], ['우편', '우편으']].filter(([m]) => S.form.methods.includes(m)).map(([, t]) => `${t}로`).join(', ')}`.replace(/로$/, '로 보내드렸습니다.').trim();
+  const paper = onPaper(S.form.methods);
+  const pdf = asPdf(S.form.methods);
   $('result').replaceChildren(
     el('strong', { textContent: '발급 결과' }),
     el('ul', {}, ...S.jobs.map((j) => el('li', {}, `${j.number ? `${j.number}호` : '번호 없음'} ${CERTS[j.type].file} `, ...(j.done ? [el('button', { type: 'button', textContent: 'PDF 받기', onclick: () => save(j.bytes, j.name) }), ' ', el('button', { type: 'button', textContent: '인쇄용 PDF (레터지 없음)', onclick: () => save(j.paperBytes, paperName(j.name)) })] : ['(아직 끝나지 않음)'])))),
     el('div', { className: 'actions' },
       ...(done.length ? [el('button', { type: 'button', className: paper ? 'primary' : '', textContent: '레터지 종이에 인쇄하기', onclick: () => run('', () => printJobs(done)) }),
-        el('button', { type: 'button', className: paper ? '' : 'primary', textContent: '이메일 보내기', onclick: () => openMail({ to: S.form.method === '이메일' ? S.form.dest : '', church: printedChurch(S.form), files: done.map((j) => ({ name: j.name, bytes: j.bytes, uid: j.uid, number: j.number, type: j.type, full: j.full })) }) }),
+        el('button', { type: 'button', className: pdf ? 'primary' : '', textContent: '이메일 보내기', onclick: () => openMail({ to: S.form.methods.includes('이메일') ? S.form.email : '', church: printedChurch(S.form), files: done.map((j) => ({ name: j.name, bytes: j.bytes, uid: j.uid, number: j.number, type: j.type, full: j.full })) }) }),
+        ...(S.form.methods.includes('우편') ? [el('button', { type: 'button', textContent: '우편 주소 라벨', onclick: () => openLabels([{ ...S.form.post, numbers: done.map((j) => j.number) }]) })] : []),
         el('button', { type: 'button', textContent: '게시판 댓글 문구 복사', onclick: () => run('', async () => { await navigator.clipboard.writeText(text); return '댓글 문구를 복사했습니다.'; }) })] : [])),
     ...(done.length ? [el('p', { className: 'hint', textContent: '인쇄할 때는 용지 A4, 배율 100%(기본값)로 두세요. 레터지 종이에 맞는 실제 크기로 나옵니다.' })] : []));
 }
@@ -350,12 +392,51 @@ async function send() {
   }
   $('mailDialog').close();
   await run('발송 기록을 남기는 중입니다.', async () => {
-    try { for (const f of m.files) await S.ledger.update(f.uid, sentChange(`이메일 ${to}`)); } catch (e) { throw new Error(`메일은 보냈지만 발급대장에 적지 못했습니다. 다시 보내지 마세요. (${e.message})`); }
+    try { for (const f of m.files) await S.ledger.update(f.uid, sentChange(stamp(), '이메일', to)); } catch (e) { throw new Error(`메일은 보냈지만 발급대장에 적지 못했습니다. 다시 보내지 마세요. (${e.message})`); }
     if (!$('tab-ledger').hidden) await loadRows();
     return `${to} 로 보냈습니다.`;
   });
 }
-const sentChange = (what) => (r) => ({ 상태: '발송', 발송기록: [r.발송기록, `${stamp()} ${what}`].filter(Boolean).join(' / ') });
+
+// ---------------------------------------------------------------- 우편 라벨
+let labels = [];
+function openLabels(list) {
+  labels = list.map((p) => ({ ...p, on: true }));
+  $('labelList').replaceChildren(...(labels.length ? labels.map((p) => {
+    const c = el('input', { type: 'checkbox', checked: true, onchange: (e) => { p.on = e.target.checked; } });
+    return el('label', { className: 'check' }, c, el('span', { textContent: `(${p.zip}) ${p.addr}\n${p.to} ${p.tel}\n${p.numbers.map((n) => `${n}호`).join(', ')}` }));
+  }) : [el('p', { className: 'hint', textContent: '아직 보내지 않은 우편이 없습니다.' })]));
+  $('labelError').textContent = ''; $('labelStart').value = 1;
+  for (const id of ['labelPrint', 'labelExcel', 'labelCopy']) $(id).disabled = !labels.length;
+  $('labelDialog').showModal();
+}
+/** 같은 곳으로 가는 증명서는 봉투 하나이므로 라벨도 하나로 묶습니다. */
+function pendingLabels(rows) {
+  const map = new Map();
+  for (const r of rows) {
+    const p = postOf(r);
+    if (!p) continue;
+    const key = JSON.stringify(p);
+    if (!map.has(key)) map.set(key, { ...p, numbers: [] });
+    map.get(key).numbers.push(r.발급번호);
+  }
+  return [...map.values()];
+}
+const withLabels = (fn) => async () => {
+  const list = labels.filter((p) => p.on);
+  $('labelError').textContent = list.length ? '' : '주소를 하나 이상 골라 주세요.';
+  if (list.length) try { await fn(list); } catch (e) { $('labelError').textContent = e.message; }
+};
+$('labelKind').replaceChildren(...Object.keys(LABELS).map((k) => el('option', { value: k, textContent: k })));
+$('labelKind').value = Object.keys(LABELS)[1];
+$('labelPrint').onclick = withLabels((list) => {
+  const kind = $('labelKind').value; const start = Number($('labelStart').value);
+  if (!Number.isInteger(start) || start < 1 || start > perPage(kind)) throw new Error(`시작 칸은 1부터 ${perPage(kind)}까지 적어 주세요.`);
+  const pages = labelPages(list, kind, start);
+  $('labelDialog').close(); printNodes(pages);
+});
+$('labelExcel').onclick = withLabels((list) => save(addressSheet(list), `우편주소_${ymd(today())}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));
+$('labelCopy').onclick = withLabels(async (list) => { await navigator.clipboard.writeText(list.map((p) => [`(${p.zip}) ${p.addr}`, p.to, p.tel].filter(Boolean).join('\n')).join('\n\n')); $('labelDialog').close(); notice('주소를 복사했습니다.'); });
 
 // ---------------------------------------------------------------- 발급대장 화면
 async function loadRows() {
@@ -370,10 +451,11 @@ function drawRows() {
     const b = (t, f) => el('button', { type: 'button', textContent: t, onclick: f });
     const act = [];
     if (/^https:\/\/(drive|docs)\.google\.com\//.test(r.PDF)) act.push(el('a', { href: r.PDF, target: '_blank', rel: 'noopener noreferrer', textContent: 'PDF' }));
-    if (r.상태 === '발급' || r.상태 === '발송') {
-      if (onPaper(r.받는방법)) act.push(b('인쇄용', () => paperRow(r)));
+    if (['발급', '일부 발송', '발송'].includes(r.상태)) {
+      if (onPaper(methodsOf(r))) act.push(b('인쇄용', () => paperRow(r)));
+      if (postOf(r)) act.push(b('라벨', () => openLabels(pendingLabels([r]))));
       act.push(b('이메일', () => mailRow(r)));
-      if (r.상태 === '발급') act.push(b('발송 완료', () => changeRow(r, `${r.받는방법 || '직접'} 발송을 마친 것으로 적을까요?`, sentChange(r.받는방법 || '직접'))));
+      for (const m of remaining(r)) act.push(b(`${m} 완료`, () => changeRow(r, `${r.발급번호}호를 ${m}(으)로 보낸 것으로 적을까요?`, sentChange(stamp(), m))));
     }
     if (r.상태 !== '취소') act.push(b('취소', () => changeRow(r, `${r.발급번호}호를 취소할까요? 이 번호는 다시 쓰지 않습니다.`, { 상태: '취소' })));
     return el('tr', { className: r.상태 === '취소' ? 'void' : '' }, ...[r.발급번호, r.발급일, r.종류, r.교회명, r.성명, r.받는방법, r.상태, r.발송기록].map((v) => el('td', { textContent: v })), el('td', {}, ...act));
@@ -390,7 +472,7 @@ const mailRow = (r) => run('PDF를 가져오는 중입니다.', async () => {
   const f = await G.findByRole(`cert-${r.처리ID}`);
   if (!f) throw new Error('드라이브에서 이 증명서 파일을 찾지 못했습니다.');
   const bytes = new Uint8Array(await (await G.download(f.id)).arrayBuffer());
-  openMail({ to: r.받는방법 === '이메일' ? r.받는곳 : '', church: r.교회명 || r.성명, files: [{ name: f.name, bytes, uid: r.처리ID, number: r.발급번호, type: r.종류 }] });
+  openMail({ to: emailOf(r), church: r.교회명 || r.성명, files: [{ name: f.name, bytes, uid: r.처리ID, number: r.발급번호, type: r.종류 }] });
   return r.비고.includes('전체 번호') ? '드라이브에 둔 파일이라 주민등록번호가 가려져 있습니다.' : '';
 });
 
@@ -454,7 +536,9 @@ for (const b of document.querySelectorAll('nav button')) b.onclick = () => showT
 $('login').onclick = login; $('readApply').onclick = () => fillFrom($('applyText').value);
 $('useFull').onchange = (e) => { $('fullBox').hidden = !e.target.checked; $('rrnFull').value = ''; };
 $('certNo').oninput = later; $('draft').onclick = draftPdf; $('approve').onclick = approve; $('reset').onclick = reset;
-$('ledgerReload').onclick = () => run('', loadRows); $('ledgerQuery').oninput = drawRows;
+$('ledgerReload').onclick = () => run('', loadRows);
+$('ledgerLabels').onclick = () => run('', async () => { await loadRows(); openLabels(pendingLabels([...S.rows].reverse().filter((r) => ['발급', '일부 발송'].includes(r.상태) && remaining(r).includes('우편')))); });
+ $('ledgerQuery').oninput = drawRows;
 $('ledgerCreate').onclick = () => run('발급대장을 만들고 번호 중복 방지를 점검하는 중입니다.', async () => { S.ledger = await Ledger.open() || await Ledger.create(); S.settings = await S.ledger.settings(); await refreshNo(); drawState(); drawSettings(); draw(); return '발급대장을 만들었습니다. 총회장 이름을 적고 저장해 주세요.'; });
 $('saveSettings').onclick = () => run('저장하는 중입니다.', async () => {
   const s = Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, document.querySelector(`[name="set-${k}"]`).value]));
