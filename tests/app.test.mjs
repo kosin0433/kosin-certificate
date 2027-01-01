@@ -137,6 +137,32 @@ test('증명서에 찍을 교회 이름을 주소록과 다르게 고칠 수 있
   assert.deepEqual(errors, []); await ctx.close();
 });
 
+test('팩스와 우편은 레터지 그림 없이 인쇄하고, 이메일과 게시판은 레터지가 든 PDF로 만듦', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page); await fill(page);
+  const images = (sel, n) => page.waitForFunction(([s, c]) => document.querySelectorAll(`${s} image`).length === c, [sel, n]);
+  await images('#sheet svg', 2); // 이메일: 레터지 + 직인
+  await page.selectOption('[name=method]', '게시판'); await images('#sheet svg', 2);
+  await page.selectOption('[name=method]', '팩스'); await images('#sheet svg', 1); // 직인만
+  assert.equal(await page.inputValue('[name=dest]'), ''); // 이메일 주소가 팩스번호 칸에 남지 않음
+  const pics = (s) => s.toString('latin1').match(/\/Subtype \/Image/g).length;
+  await page.click('#approve'); await idle(page, /2건을 발급/);
+  const file = (r) => g.files.filter((f) => f.appProperties?.kosinCert?.startsWith(r));
+  assert.equal(file('print-').length, 2); assert.equal(file('cert-').length, 2);
+  assert.ok(pics(file('print-')[0].data) < pics(file('cert-')[0].data)); assert.match(file('print-')[0].name, /^인쇄용_/);
+  await page.evaluate(() => { window.print = () => { window.__printed = true; }; });
+  await page.click('text=레터지 종이에 인쇄하기'); await page.waitForFunction(() => window.__printed);
+  assert.equal(await page.locator('#print svg').count(), 2); assert.equal(await page.locator('#print image').count(), 2);
+  const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+  assert.equal(pdf.toString('latin1').match(/\/Type \/Page\b/g).length, 2); // 한 건에 한 장, 빈 장 없음
+  assert.match(pdf.toString('latin1'), /MediaBox \[0 0 59[45]\S* 84[12]/);
+  if (OUT) { await writeFile(`${OUT}/print.pdf`, pdf); await writeFile(`${OUT}/print-drive.pdf`, file('print-')[0].data); await page.screenshot({ path: `${OUT}/result.png`, fullPage: true }); }
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint'))); assert.equal(await page.locator('#print svg').count(), 0);
+  await page.click('[data-tab=ledger]');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#ledgerRows >> text=인쇄용 >> nth=0')]);
+  assert.match(dl.suggestedFilename(), /^인쇄용_/);
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
 test('PDF에 들어가는 글자가 빠지지 않음', async () => {
   const { ctx, page } = await open({ google: false });
   // 부분 글꼴의 글자 위치가 짝수로 맞아야 모든 글자가 나옵니다.

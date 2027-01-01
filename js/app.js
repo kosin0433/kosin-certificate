@@ -9,6 +9,8 @@ import { sendMail, validEmail } from './mail.js';
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const METHODS = ['우편', '팩스', '이메일', '게시판'];
+/** 우편과 팩스는 레터지가 이미 찍힌 종이에 인쇄하므로 레터지 그림을 빼야 합니다. */
+const onPaper = (method) => method === '우편' || method === '팩스';
 const blankForm = () => ({ role: '담임목사', sex: '남', ordTitle: '목사', career: [{ from: '', to: '', what: '' }], purpose: '', copies: '1', method: '이메일', dest: '', source: '' });
 
 const S = { types: new Set(['소속']), shown: '소속', form: blankForm(), images: {}, book: [], ledger: null, settings: { ...DEFAULTS }, jobs: [], busy: false, rows: [] };
@@ -114,7 +116,7 @@ function drawTypes() {
 function drawFields() {
   $('fields').replaceChildren(...fieldsFor(S.types).map(field));
   const f = S.form;
-  const method = el('select', { name: 'method', onchange: (e) => { f.method = e.target.value; drawFields(); } }, ...METHODS.map((m) => el('option', { value: m, textContent: m })));
+  const method = el('select', { name: 'method', onchange: (e) => { f.method = e.target.value; if ((f.method === '이메일') !== /@/.test(f.dest)) f.dest = ''; drawFields(); draw(); } }, ...METHODS.map((m) => el('option', { value: m, textContent: m })));
   method.value = f.method;
   const plain = (key, label) => el('label', {}, label, el('input', { name: key, value: f[key] || '', autocomplete: 'off', oninput: (e) => { f[key] = e.target.value; } }));
   $('delivery').replaceChildren(plain('purpose', '용도'), plain('copies', '부수'), el('label', {}, '받는 방법', method),
@@ -164,11 +166,12 @@ function planned(type) {
 // ---------------------------------------------------------------- 미리보기
 let timer; let turn = 0;
 const later = () => { clearTimeout(timer); timer = setTimeout(draw, 200); };
-const imagesFor = (form) => ({ letterhead: S.images.letterhead, seal: S.images.seal, churchSeal: form.churchSeal });
+const imagesFor = (form, paper = onPaper(form.method)) => ({ letterhead: paper ? null : S.images.letterhead, seal: S.images.seal, churchSeal: form.churchSeal });
 async function draw() {
   const me = ++turn;
   const types = TYPES.filter((t) => S.types.has(t));
   if (!S.types.has(S.shown)) [S.shown] = types;
+  $('paperNote').textContent = onPaper(S.form.method) ? `${S.form.method}: 레터지 종이에 인쇄하므로 레터지 그림을 뺐습니다.` : `${S.form.method}: PDF로 보내므로 레터지 그림이 들어갑니다.`;
   $('previewTabs').replaceChildren(...(types.length > 1 ? types.map((t) => el('button', { type: 'button', textContent: t, ariaPressed: String(t === S.shown), onclick: () => { S.shown = t; draw(); } })) : []));
   try {
     const job = S.jobs.find((j) => j.type === S.shown);
@@ -210,10 +213,11 @@ function save(bytes, name) {
   el('a', { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
+const paperName = (name) => `인쇄용_${name}`;
 const draftPdf = () => run('초안을 만드는 중입니다.', async () => {
   const type = S.shown;
   const job = S.jobs.find((j) => j.type === type);
-  if (job?.bytes) { save(job.bytes, job.name); return ''; }
+  if (job?.bytes) { if (onPaper(S.form.method)) save(job.paperBytes, paperName(job.name)); else save(job.bytes, job.name); return ''; }
   save(await makePdf(type, prepare(S.form), { number: '', date: today(), president: S.settings.총회장, images: imagesFor(S.form) }), `${baseName(type, S.form)}.pdf`);
   return '번호가 없는 초안입니다.';
 });
@@ -240,9 +244,9 @@ async function startJobs() {
   }
   const who = `${printedChurch(S.form)} ${S.form.name}`.trim();
 
-  if (!window.confirm(`${who}\n${types.map((t, i) => `${numbers[i]}호 ${CERTS[t].file}`).join('\n')}\n\n${types.length}건을 승인하고 이 번호로 발급할까요?`)) return false;
+  if (!window.confirm(`${who}\n${types.map((t, i) => `${numbers[i]}호 ${CERTS[t].file}`).join('\n')}\n\n${onPaper(S.form.method) ? `${S.form.method}: 레터지 종이에 인쇄 (레터지 그림 없음)` : `${S.form.method}: 레터지가 들어간 PDF`}\n${types.length}건을 승인하고 이 번호로 발급할까요?`)) return false;
   const form = { ...S.form, career: S.form.career.map((c) => ({ ...c })) };
-  const common = { form, rrnFull, date: today(), president: S.settings.총회장, images: imagesFor(form) };
+  const common = { form, rrnFull, date: today(), president: S.settings.총회장, images: imagesFor(form, false), paperImages: imagesFor(form, true) };
   S.jobs = types.map((type, i) => ({ type, uid: crypto.randomUUID(), want: manual ? parseNumber(numbers[i]) : null, ...common }));
   clearFull();
   return true;
@@ -267,10 +271,20 @@ async function issue(j) {
   j.name = `${baseName(j.type, f, j.number)}.pdf`;
   j.full = Boolean(j.rrnFull && hasRrn);
   const masked = await makePdf(j.type, prepare(f), j);
-  j.bytes = j.full ? await makePdf(j.type, prepare(f, { rrnFull: j.rrnFull }), j) : masked;
+  const out = prepare(f, { rrnFull: j.full ? j.rrnFull : '' });
+  const paper = { ...j, images: j.paperImages };
+  j.bytes = j.full ? await makePdf(j.type, out, j) : masked;
+  j.paperBytes = await makePdf(j.type, out, paper);
+  j.paperSvg = (await preview(j.type, out, paper)).svg;
   if (!j.link) {
     const folder = await G.ensureFolder(`type-${j.type}`, CERTS[j.type].file, await G.rootFolder());
     j.link = (await G.upload({ name: j.name, blob: new Blob([masked], { type: 'application/pdf' }), parent: folder, role: `cert-${j.uid}` })).webViewLink;
+  }
+  if (onPaper(f.method) && !j.paperSaved) { // 나중에 발급대장에서 다시 인쇄할 수 있게
+    const bytes = j.full ? await makePdf(j.type, prepare(f), paper) : j.paperBytes;
+    const folder = await G.ensureFolder(`type-${j.type}`, CERTS[j.type].file, await G.rootFolder());
+    await G.upload({ name: paperName(j.name), blob: new Blob([bytes], { type: 'application/pdf' }), parent: folder, role: `print-${j.uid}` });
+    j.paperSaved = true;
   }
   await S.ledger.update(j.uid, { 상태: '발급', PDF: j.link });
   j.done = true; j.rrnFull = '';
@@ -283,16 +297,26 @@ const approve = () => run('발급하는 중입니다. 창을 닫지 마세요.',
   } finally { drawResult(); draw(); }
   return `${S.jobs.length}건을 발급했습니다.`;
 });
+async function printJobs(jobs) {
+  await Promise.all(jobs.flatMap((j) => [...j.paperSvg.querySelectorAll('image')]).map((i) => { const p = new Image(); p.src = i.getAttribute('href'); return p.decode(); }));
+  $('print').replaceChildren(...jobs.map((j) => j.paperSvg.cloneNode(true)));
+  document.body.classList.add('printing');
+  window.addEventListener('afterprint', () => { document.body.classList.remove('printing'); $('print').replaceChildren(); }, { once: true });
+  window.print();
+}
 function drawResult() {
   const done = S.jobs.filter((j) => j.done);
   if (!S.jobs.length) { $('result').replaceChildren(); return; }
   const text = `신청하신 ${done.map((j) => CERTS[j.type].file).join(', ')}가 발급되었습니다. ${{ 이메일: '이메일로 보내드렸습니다.', 팩스: '팩스로 보내드렸습니다.', 우편: '우편으로 보내드렸습니다.', 게시판: '' }[S.form.method]}`.trim();
+  const paper = onPaper(S.form.method);
   $('result').replaceChildren(
     el('strong', { textContent: '발급 결과' }),
-    el('ul', {}, ...S.jobs.map((j) => el('li', {}, `${j.number ? `${j.number}호` : '번호 없음'} ${CERTS[j.type].file} `, ...(j.done ? [el('button', { type: 'button', textContent: 'PDF 받기', onclick: () => save(j.bytes, j.name) })] : ['(아직 끝나지 않음)'])))),
+    el('ul', {}, ...S.jobs.map((j) => el('li', {}, `${j.number ? `${j.number}호` : '번호 없음'} ${CERTS[j.type].file} `, ...(j.done ? [el('button', { type: 'button', textContent: 'PDF 받기', onclick: () => save(j.bytes, j.name) }), ' ', el('button', { type: 'button', textContent: '인쇄용 PDF (레터지 없음)', onclick: () => save(j.paperBytes, paperName(j.name)) })] : ['(아직 끝나지 않음)'])))),
     el('div', { className: 'actions' },
-      ...(done.length ? [el('button', { type: 'button', className: 'primary', textContent: '이메일 보내기', onclick: () => openMail({ to: S.form.method === '이메일' ? S.form.dest : '', church: printedChurch(S.form), files: done.map((j) => ({ name: j.name, bytes: j.bytes, uid: j.uid, number: j.number, type: j.type, full: j.full })) }) }),
-        el('button', { type: 'button', textContent: '게시판 댓글 문구 복사', onclick: () => run('', async () => { await navigator.clipboard.writeText(text); return '댓글 문구를 복사했습니다.'; }) })] : [])));
+      ...(done.length ? [el('button', { type: 'button', className: paper ? 'primary' : '', textContent: '레터지 종이에 인쇄하기', onclick: () => run('', () => printJobs(done)) }),
+        el('button', { type: 'button', className: paper ? '' : 'primary', textContent: '이메일 보내기', onclick: () => openMail({ to: S.form.method === '이메일' ? S.form.dest : '', church: printedChurch(S.form), files: done.map((j) => ({ name: j.name, bytes: j.bytes, uid: j.uid, number: j.number, type: j.type, full: j.full })) }) }),
+        el('button', { type: 'button', textContent: '게시판 댓글 문구 복사', onclick: () => run('', async () => { await navigator.clipboard.writeText(text); return '댓글 문구를 복사했습니다.'; }) })] : [])),
+    ...(done.length ? [el('p', { className: 'hint', textContent: '인쇄할 때는 용지 A4, 배율 100%(기본값)로 두세요. 레터지 종이에 맞는 실제 크기로 나옵니다.' })] : []));
 }
 function reset() {
   if (S.jobs.some((j) => !j.done) && S.jobs.length) { notice('아직 끝나지 않은 발급이 있습니다. 「이어서 발급」을 먼저 눌러 주세요.', true); return; }
@@ -347,6 +371,7 @@ function drawRows() {
     const act = [];
     if (/^https:\/\/(drive|docs)\.google\.com\//.test(r.PDF)) act.push(el('a', { href: r.PDF, target: '_blank', rel: 'noopener noreferrer', textContent: 'PDF' }));
     if (r.상태 === '발급' || r.상태 === '발송') {
+      if (onPaper(r.받는방법)) act.push(b('인쇄용', () => paperRow(r)));
       act.push(b('이메일', () => mailRow(r)));
       if (r.상태 === '발급') act.push(b('발송 완료', () => changeRow(r, `${r.받는방법 || '직접'} 발송을 마친 것으로 적을까요?`, sentChange(r.받는방법 || '직접'))));
     }
@@ -355,6 +380,12 @@ function drawRows() {
   }));
 }
 const changeRow = (r, ask, change) => window.confirm(ask) && run('발급대장을 고치는 중입니다.', async () => { await S.ledger.update(r.처리ID, change); await loadRows(); return '발급대장을 고쳤습니다.'; });
+const paperRow = (r) => run('인쇄용 PDF를 가져오는 중입니다.', async () => {
+  const f = await G.findByRole(`print-${r.처리ID}`);
+  if (!f) throw new Error('드라이브에서 인쇄용 파일을 찾지 못했습니다.');
+  save(new Uint8Array(await (await G.download(f.id)).arrayBuffer()), f.name);
+  return `레터지 그림이 없는 인쇄용 PDF입니다. 배율 100%로 인쇄하세요.${r.비고.includes('전체 번호') ? ' 드라이브에 둔 파일이라 주민등록번호가 가려져 있습니다.' : ''}`;
+});
 const mailRow = (r) => run('PDF를 가져오는 중입니다.', async () => {
   const f = await G.findByRole(`cert-${r.처리ID}`);
   if (!f) throw new Error('드라이브에서 이 증명서 파일을 찾지 못했습니다.');
