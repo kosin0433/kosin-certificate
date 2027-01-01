@@ -35,7 +35,7 @@ details { background: #fff; border: 1px solid var(--line); border-radius: 6px; p
 .career { display: grid; grid-template-columns: 8em 8em 1fr auto; gap: 6px; margin-top: 6px; }
 #result:not(:empty) { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 14px; }
 #result ul { margin: 6px 0 12px; padding-left: 20px; }
-#tab-ledger, .settings { padding: 20px 24px; max-width: 1200px; margin: auto; } #ledgerQuery { max-width: 320px; }
+#tab-ledger, #tab-inbox, .settings { padding: 20px 24px; max-width: 1200px; margin: auto; } #ledgerQuery { max-width: 320px; }
 .scroll { overflow-x: auto; margin-top: 14px; background: #fff; border: 1px solid var(--line); } table { border-collapse: collapse; width: 100%; font-size: 15px; }
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; } td:last-child { text-align: right; } td button { padding: 3px 9px; margin-left: 4px; font-size: 14px; }
 .void { color: #8b979d; text-decoration: line-through; }
@@ -58,6 +58,7 @@ dialog { width: min(560px, 94vw); border: 1px solid var(--line); border-radius: 
   .label .to { font-size: 13pt; font-weight: 700; } .label .zip { font-size: 13pt; letter-spacing: .25em; }
   .label.small { padding: 2mm 3mm; font-size: 9pt; } .label.small .to, .label.small .zip { font-size: 10.5pt; }
 }
+#inboxHint, #stateForm { white-space: pre-line; }
 #labelList { max-height: 40vh; overflow: auto; margin-bottom: 10px; } #labelList span { white-space: pre-line; } #labelList .check { align-items: flex-start; } #labelList input { margin-top: 5px; }
 .post { margin-top: 8px; } #paperNote .chips { display: inline-flex; }
 img.seal { width: 72px; height: 72px; object-fit: contain; background: #fff; border: 1px solid var(--line); vertical-align: middle; margin-right: 10px; } #sealNow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; } #sealNow .hint { white-space: pre-line; margin: 0; }

@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://www.googleapis.com https://sheets.googleapis.com https://gmail.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://www.googleapis.com https://sheets.googleapis.com https://gmail.googleapis.com https://forms.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -19,6 +19,7 @@
   <h1>고신총회 증명서 발급</h1>
   <nav>
     <button type="button" data-tab="make" aria-current="page">증명서 만들기</button>
+    <button type="button" data-tab="inbox">신청함</button>
     <button type="button" data-tab="ledger">발급대장</button>
     <button type="button" data-tab="settings">설정</button>
   </nav>
@@ -55,6 +56,12 @@
   <section class="paper" aria-label="미리보기"><div id="previewTabs" class="chips"></div><p id="paperNote" class="hint"></p><div id="sheet"></div></section>
 </main>
 
+<main id="tab-inbox" hidden>
+  <div class="actions"><button type="button" id="inboxReload">신청서 새로 불러오기</button><label class="check"><input type="checkbox" id="inboxAll"> 발급했거나 숨긴 신청도 보기</label></div>
+  <p id="inboxHint" class="hint"></p>
+  <div class="scroll"><table><thead><tr><th>받은 때</th><th>어디서</th><th>신청인</th><th>교회</th><th>성명</th><th>증명서</th><th>받는 방법</th><th>상태</th><th></th></tr></thead><tbody id="inboxRows"></tbody></table></div>
+</main>
+
 <main id="tab-ledger" hidden>
   <div class="actions"><input id="ledgerQuery" type="search" placeholder="교회명, 성명, 번호로 찾기" aria-label="발급대장 찾기"><button type="button" id="ledgerReload">새로 고침</button><button type="button" id="ledgerLabels">아직 안 보낸 우편 라벨</button><a id="ledgerLink" target="_blank" rel="noopener noreferrer" hidden>구글 시트로 열기</a></div>
   <div class="scroll"><table><thead><tr><th>번호</th><th>발급일</th><th>종류</th><th>교회</th><th>성명</th><th>받는 방법</th><th>상태</th><th>발송</th><th></th></tr></thead><tbody id="ledgerRows"></tbody></table></div>
@@ -72,8 +79,12 @@
   </section>
   <section><h2>3. 문구</h2><div id="settingFields"></div><button type="button" id="saveSettings">저장</button></section>
   <section><h2>4. 게시판 북마크</h2>
-    <p class="hint">아래 단추를 브라우저 북마크 줄로 끌어다 놓으세요. 게시판에서 신청 글을 연 다음 그 북마크를 누르면 새 창이 열리고 내용이 채워집니다. 로그인한 이 프로그램 창을 하나 열어 두면 새 창에서 다시 로그인하지 않아도 됩니다.</p>
+    <p class="hint">아래 단추를 브라우저 북마크 줄로 끌어다 놓으세요. 증명서신청 목록에서 그 북마크를 누르면 그 쪽의 신청 글이 모두 「신청함」으로 들어오고, 글 하나를 연 화면에서 누르면 그 글로 칸이 채워집니다. 로그인한 이 프로그램 창을 하나 열어 두면 새 창에서 다시 로그인하지 않아도 됩니다.</p>
     <a id="bookmarklet" class="bm">증명서 신청 가져오기</a></section>
+  <section><h2>5. 신청서</h2>
+    <p class="hint">게시판 대신 신청을 바로 받는 구글 신청서입니다. 들어온 신청은 「신청함」에 나옵니다.</p>
+    <p id="stateForm" class="hint"></p>
+    <div class="actions"><button type="button" id="formCreate" hidden>신청서 만들기</button><button type="button" id="formCopy" hidden>신청서 주소 복사</button><a id="formLink" target="_blank" rel="noopener noreferrer" hidden>신청서 보기</a><a id="formEdit" target="_blank" rel="noopener noreferrer" hidden>문구 고치기</a></div></section>
 </main>
 
 <div id="print" aria-hidden="true"></div>

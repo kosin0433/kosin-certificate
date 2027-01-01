@@ -256,6 +256,40 @@ test('로그인된 창이 있으면 북마크로 연 새 창도 바로 이어서
   assert.deepEqual(errors, []); await ctx.close();
 });
 
+test('게시판 목록에서 북마크를 누르면 신청 글이 모두 신청함에 들어오고, 발급하면 목록에서 빠짐', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page);
+  const root = `http://127.0.0.1:${server.address().port}/board_TEST`;
+  const post = (i) => `<div class="rd"><table class="et_vars"><tr><th>신청인</th><td>신청${i} 목사</td></tr><tr><th>노회명</th><td>가나노회</td></tr><tr><th>교회명</th><td>시험교회</td></tr><tr><th>대표자성명</th><td>홍길동 목사</td></tr><tr><th>신청증명서</th><td>소속</td></tr><tr><th>생년월일</th><td>80.1.01</td></tr></table><div class="xe_content"><p>빨리 부탁합니다</p></div><div class="fdb_lst"><div class="xe_content">교회명 : 댓글교회</div></div></div>`;
+  const list = `<table class="bd_lst"><tr class="notice"><td><a href="/board_TEST/900001">공지</a></td></tr>${[1, 2, 3].map((i) => `<tr><td class="title"><a href="/board_TEST/10000${i}">신청합니다 ${i}</a>${i === 3 ? '<a class="replyNum" href="/board_TEST/100003#comment">1</a>' : ''}</td><td class="time">2027.01.0${i}</td></tr>`).join('')}</table>`;
+  await ctx.route(`${root}**`, (r) => { const n = r.request().url().match(/10000(\d)/)?.[1]; return n === '2' ? r.fulfill({ status: 500 }) : r.fulfill({ contentType: 'text/html; charset=utf-8', body: n ? post(n) : list }); });
+  const code = decodeURIComponent((await page.getAttribute('#bookmarklet', 'href')).slice(11));
+  const press = async (u) => { const board = await ctx.newPage(); await board.goto(u); const [app] = await Promise.all([ctx.waitForEvent('page'), board.evaluate((c) => { (0, eval)(c); }, code)]); return app; };
+  const app = await press(root); await app.waitForFunction(() => document.querySelectorAll('#inboxRows tr').length === 2 && document.getElementById('login').textContent === '로그아웃');
+  assert.match(await app.textContent('#notice'), /2건을 가져왔습니다. 1건은 읽지 못/);
+  assert.match(await app.textContent('#inboxRows tr >> nth=0'), /2027.01.01게시판신청1 목사시험교회홍길동소속새 신청/); assert.match(await app.textContent('#inboxRows tr >> nth=1'), /댓글 있음/);
+  if (OUT) await app.screenshot({ path: `${OUT}/inbox.png` });
+  app.on('dialog', (d) => d.accept());
+  await app.click('#inboxRows >> text=이 신청으로 만들기 >> nth=0'); await app.click('.hit >> nth=0'); await app.fill('[name=rrn]', '8001011');
+  await app.click('#approve'); await idle(app, /1건을 발급/); assert.equal(g.ledger[1][16], `${root}/100001`);
+  await app.click('[data-tab=inbox]'); await app.waitForFunction(() => document.querySelectorAll('#inboxRows tr').length === 1);
+  await app.click('#inboxRows >> text=숨기기'); await app.waitForFunction(() => document.querySelectorAll('#inboxRows tr').length === 0);
+  await app.check('#inboxAll'); assert.match(await app.textContent('#inboxRows'), /발급 \d{4}-0001[\s\S]*숨김/); await app.close();
+  const single = await press(`${root}/100001`); await single.waitForFunction(() => document.querySelector('[name=church]')?.value === '시험교회'); // 글 하나, 댓글은 읽지 않음
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('신청서를 만들어 열고, 들어온 신청이 신청함에 나옴', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page);
+  await page.click('#formCreate'); await idle(page, /신청서를 만들었습니다/);
+  const f = g.files.find((x) => x.form); assert.deepEqual(f.permission, { type: 'anyone', role: 'reader', view: 'published' }); assert.deepEqual(f.publishState, { isPublished: true, isAcceptingResponses: true });
+  const say = { '신청하시는 분 성함': ['김신청'], '연락처 (휴대전화)': ['000-0000-0000'], '신청할 증명서': ['소속증명서', '대표자증명서'], '소속 노회': ['가나노회'], '교회 이름': ['시험교회'], '증명서에 들어갈 분의 성명': ['홍길동'], '그분의 직위 (예: 담임목사)': ['담임목사'], '그분의 주민등록번호 앞 7자리 (예: 700203-1)': ['800101-1'], '용도 (제출할 곳)': ['은행'], 부수: ['2'], '받는 방법': ['이메일 (PDF)', '우편'], '받을 이메일': ['a@example.com'], '우편으로 받을 우편번호': ['00009'], '우편으로 받을 주소': ['가나시 우편로 3'] };
+  f.answers.push({ responseId: 'R1', createTime: '2027-01-01T00:00:00Z', answers: Object.fromEntries(f.form.items.filter((i) => say[i.title]).map((i) => [i.questionItem.question.questionId, { textAnswers: { answers: say[i.title].map((value) => ({ value })) } }])) });
+  await page.click('[data-tab=inbox]'); await page.waitForSelector('#inboxRows tr'); assert.match(await page.textContent('#inboxRows'), /2027-01-01 09:00신청서김신청시험교회홍길동소속, 대표자우편, 이메일새 신청/);
+  await page.click('text=이 신청으로 만들기');
+  for (const [k, v] of Object.entries({ church: '시험교회', name: '홍길동', rrn: '8001011', purpose: '은행', copies: '2', email: 'a@example.com', postZip: '00009', postAddr: '가나시 우편로 3', postTo: '김신청', postTel: '000-0000-0000' })) assert.equal(await page.inputValue(`[name=${k}]`), v, k);
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
 test('PDF에 들어가는 글자가 빠지지 않음', async () => {
   const { ctx, page } = await open({ google: false });
   // 부분 글꼴의 글자 위치가 짝수로 맞아야 모든 글자가 나옵니다.
