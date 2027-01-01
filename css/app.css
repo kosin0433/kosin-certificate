@@ -60,13 +60,18 @@ dialog { width: min(560px, 94vw); border: 1px solid var(--line); border-radius: 
   body.printing #print { display: block; }
   #print svg { display: block; width: 210mm; height: 297mm; break-after: page; break-inside: avoid; } #print svg:last-child { break-after: auto; height: 296.9mm; }
 }
-@media print {
-  .labels { position: relative; width: 210mm; height: 296.9mm; break-after: page; overflow: hidden; } .labels:last-child { break-after: auto; }
-  .label { position: absolute; box-sizing: border-box; padding: 3mm 5mm; display: flex; flex-direction: column; justify-content: center; gap: .8mm; overflow: hidden; color: #000; font: 11pt/1.35 NanumGothicCert, sans-serif; word-break: keep-all; }
-  .label .to { font-size: 13pt; font-weight: 700; } .label .zip { font-size: 13pt; letter-spacing: .25em; }
-  .label.small { padding: 2mm 3mm; font-size: 9pt; } .label.small .to, .label.small .zip { font-size: 10.5pt; }
-}
+/* 주소 라벨: 미리보기와 인쇄가 같은 모양을 씁니다. */
+.labels { position: relative; width: 210mm; height: 296.9mm; overflow: hidden; }
+.label { position: absolute; box-sizing: border-box; padding: 3mm 5mm; display: flex; flex-direction: column; justify-content: center; gap: .8mm; overflow: hidden; color: #000; font: 11pt/1.35 NanumGothicCert, sans-serif; word-break: keep-all; }
+.label .to { font-size: 13pt; font-weight: 700; } .label .zip { font-size: 13pt; letter-spacing: .25em; }
+.label.small { padding: 2mm 3mm; font-size: 9pt; } .label.small .to, .label.small .zip { font-size: 10.5pt; }
+@media print { .labels { break-after: page; } .labels:last-child { break-after: auto; } }
 #inboxHint, #stateForm { white-space: pre-line; }
 #labelList { max-height: 40vh; overflow: auto; margin-bottom: 10px; } #labelList span { white-space: pre-line; } #labelList .check { align-items: flex-start; } #labelList input { margin-top: 5px; }
 .post { margin-top: 8px; } #paperNote .chips { display: inline-flex; }
 img.seal { width: 72px; height: 72px; object-fit: contain; background: #fff; border: 1px solid var(--line); vertical-align: middle; margin-right: 10px; } #sealNow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; } #sealNow .hint { white-space: pre-line; margin: 0; }
+#labelDialog { width: min(780px, 96vw); }
+#labelView { overflow: auto; margin: 0 0 10px; padding: 10px; background: #dfe5ea; border-radius: 6px; } #labelView:empty { display: none; }
+#labelView .sheet { position: relative; overflow: hidden; background: #fff; } #labelView .sheet + .sheet { margin-top: 10px; } #labelView .labels { transform-origin: 0 0; }
+#labelView .cell { position: absolute; box-sizing: border-box; border: 1px dashed #aab4bd; border-radius: 2mm; color: #7b8791; font-size: 10pt; padding: 1.5mm 2mm; } #labelView .label { z-index: 1; background: #fff; border: 1px solid #55636f; border-radius: 2mm; } #labelView .label.cut { border: 2px solid #b3261e; }
+.labelItem + .labelItem { border-top: 1px solid var(--line); padding-top: 8px; } .labelHead { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; } .labelHead button { flex: none; } .labelEdit { margin-bottom: 8px; } .labelEdit[hidden] { display: none; } #labelDialog #labelList { max-height: 34vh; } #labelDialog #labelList .labelEdit input { margin-top: 3px; } #labelView { max-height: 36vh; }

@@ -5,7 +5,7 @@ import { Ledger, DEFAULTS, TakenError, pad, parseNumber } from './ledger.js';
 import { parseApplication, hideRrn, bookmarklet, listen } from './apply.js';
 import { guess } from './guess.js';
 import { parseAddressBook, search } from './address.js';
-import { METHODS, PAPER, onPaper, asPdf, blankPost, splitZip, destText, methodsOf, emailOf, postOf, remaining, sentChange, LABELS, perPage, labelPages, addressSheet } from './delivery.js';
+import { METHODS, PAPER, onPaper, asPdf, blankPost, splitZip, destText, methodsOf, emailOf, postOf, remaining, sentChange, LABELS, perPage, labelPages, place, addressSheet } from './delivery.js';
 import * as Vault from './vault.js';
 import * as Inbox from './inbox.js';
 import * as Seals from './seals.js';
@@ -580,12 +580,35 @@ let labels = [];
 function openLabels(list) {
   labels = list.map((p) => ({ ...p, on: true }));
   $('labelList').replaceChildren(...(labels.length ? labels.map((p) => {
-    const c = el('input', { type: 'checkbox', checked: true, onchange: (e) => { p.on = e.target.checked; } });
-    return el('label', { className: 'check' }, c, el('span', { textContent: `(${p.zip}) ${p.addr}\n${p.to} ${p.tel}\n${p.numbers.map((n) => `${n}호`).join(', ')}` }));
+    const c = el('input', { type: 'checkbox', checked: true, onchange: (e) => { p.on = e.target.checked; viewLabels(); } });
+    const text = el('span'); const say = () => { text.textContent = `(${p.zip}) ${p.addr}\n${p.to} ${p.tel}\n${p.numbers.map((n) => `${n}호`).join(', ')}`; }; say();
+    const edit = el('div', { className: 'grid labelEdit', hidden: labels.length > 1 }, ...[['zip', '우편번호'], ['to', '받는 사람'], ['addr', '주소'], ['tel', '전화번호']].map(([k, t]) => el('label', {}, t, el('input', { value: p[k], autocomplete: 'off', oninput: (e) => { p[k] = e.target.value.trim(); say(); viewLabels(); } }))));
+    return el('div', { className: 'labelItem' }, el('div', { className: 'labelHead' }, el('label', { className: 'check' }, c, text), el('button', { type: 'button', textContent: '고치기', onclick: () => { edit.hidden = !edit.hidden; if (!edit.hidden) edit.querySelector('input').focus(); } })), edit);
   }) : [el('p', { className: 'hint', textContent: '아직 보내지 않은 우편이 없습니다.' })]));
   $('labelError').textContent = ''; $('labelStart').value = 1;
   for (const id of ['labelPrint', 'labelExcel', 'labelCopy']) $(id).disabled = !labels.length;
-  $('labelDialog').showModal();
+  $('labelDialog').showModal(); viewLabels();
+}
+function labelStart() {
+  const kind = $('labelKind').value; const start = Number($('labelStart').value);
+  if (!Number.isInteger(start) || start < 1 || start > perPage(kind)) throw new Error(`시작 칸은 1부터 ${perPage(kind)}까지 적어 주세요.`);
+  return start;
+}
+/** 인쇄할 때와 같은 쪽을 줄여서 보여 줍니다. 빈 칸에는 번호를 적습니다. */
+function viewLabels() {
+  const view = $('labelView'); const kind = $('labelKind').value; const list = labels.filter((p) => p.on); $('labelError').textContent = '';
+  if (!list.length) { view.replaceChildren(); return; }
+  let start; try { start = labelStart(); } catch (e) { view.replaceChildren(); $('labelError').textContent = e.message; return; }
+  const pages = labelPages(list, kind, start, $('labelTel').checked); const sheets = pages.map((page) => el('div', { className: 'sheet' }, page)); view.replaceChildren(...sheets);
+  const scale = Math.min(1, (view.clientWidth - 20) / pages[0].offsetWidth);
+  pages.forEach((page, n) => {
+    for (let k = 0; k < perPage(kind); k += 1) { const at = n * perPage(kind) + k + 1; if (at < start || at >= start + list.length) { const c = el('div', { className: 'cell', textContent: k + 1 }); Object.assign(c.style, place(kind, k)); page.append(c); } }
+    page.style.transform = `scale(${scale})`; Object.assign(sheets[n].style, { width: `${page.offsetWidth * scale}px`, height: `${page.offsetHeight * scale}px` });
+  });
+  const cut = [...view.querySelectorAll('.label')].filter((x) => x.scrollHeight > x.clientHeight + 1 || x.scrollWidth > x.clientWidth + 1); // 칸을 넘쳐 잘리는 라벨
+  for (const x of cut) x.classList.add('cut');
+  if (cut.length) $('labelError').textContent = `붉은 테두리의 라벨 ${cut.length}개는 글자가 칸을 넘칩니다. 칸이 큰 용지를 골라 주세요.`;
+  const first = view.querySelector('.label'); view.scrollTop = Math.max(0, first.getBoundingClientRect().top - view.getBoundingClientRect().top + view.scrollTop - 10);
 }
 /** 같은 곳으로 가는 증명서는 봉투 하나이므로 라벨도 하나로 묶습니다. */
 function pendingLabels(rows) {
@@ -606,13 +629,15 @@ const withLabels = (fn) => async () => {
 };
 $('labelKind').replaceChildren(...Object.keys(LABELS).map((k) => el('option', { value: k, textContent: k })));
 $('labelKind').value = Object.keys(LABELS)[1];
+$('labelKind').onchange = viewLabels; $('labelTel').onchange = viewLabels; $('labelStart').oninput = viewLabels;
 $('labelPrint').onclick = withLabels((list) => {
-  const kind = $('labelKind').value; const start = Number($('labelStart').value);
-  if (!Number.isInteger(start) || start < 1 || start > perPage(kind)) throw new Error(`시작 칸은 1부터 ${perPage(kind)}까지 적어 주세요.`);
-  const pages = labelPages(list, kind, start);
+  const pages = labelPages(list, $('labelKind').value, labelStart(), $('labelTel').checked);
   $('labelDialog').close(); printNodes(pages);
 });
-$('labelExcel').onclick = withLabels((list) => save(addressSheet(list), `우편주소_${ymd(today())}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));
+$('labelExcel').onclick = withLabels((list) => {
+  save(addressSheet(list), `우체국주소_${ymd(today())}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  const none = list.filter((p) => !p.tel).length; if (none) $('labelError').textContent = `엑셀을 받았습니다. 전화번호가 빈 곳이 ${none}건 있습니다. 위에서 적고 다시 받으셔도 됩니다.`;
+});
 $('labelCopy').onclick = withLabels(async (list) => { await navigator.clipboard.writeText(list.map((p) => [`(${p.zip}) ${p.addr}`, p.to, p.tel].filter(Boolean).join('\n')).join('\n\n')); $('labelDialog').close(); notice('주소를 복사했습니다.'); });
 
 // ---------------------------------------------------------------- 발급대장 화면

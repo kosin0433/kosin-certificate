@@ -95,9 +95,13 @@
     <div id="labelList"></div>
     <div class="grid"><label>라벨 용지 (A4) <select id="labelKind"></select></label>
     <label>몇 번째 칸부터 찍을까요 <input id="labelStart" type="number" min="1" value="1"></label></div>
+    <label class="check"><input type="checkbox" id="labelTel"> 라벨에 전화번호도 찍기</label>
+    <h3>인쇄될 모양</h3>
+    <p class="hint">내용을 고치면 아래 모양이 바로 바뀝니다. 고친 것은 이번 라벨과 우체국 엑셀에만 쓰이고 발급대장은 바뀌지 않습니다.</p>
+    <div id="labelView" aria-label="라벨 미리보기"></div>
     <p class="hint">칸 번호는 왼쪽 위가 1번이고 오른쪽으로 갑니다. 쓰던 라벨 용지를 이어 쓸 때 바꾸세요. 인쇄 배율은 100%로 두세요.</p>
     <p id="labelError" class="warn" role="alert"></p>
-    <div class="actions"><button type="button" id="labelPrint" class="primary">라벨 인쇄하기</button><button type="button" id="labelExcel">엑셀로 받기</button><button type="button" id="labelCopy">주소 복사</button><button value="cancel">닫기</button></div>
+    <div class="actions"><button type="button" id="labelPrint" class="primary">라벨 인쇄하기</button><button type="button" id="labelExcel">우체국용 엑셀 받기</button><button type="button" id="labelCopy">주소 복사</button><button value="cancel">닫기</button></div>
   </form>
 </dialog>
 <dialog id="manualDialog">
