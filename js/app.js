@@ -625,4 +625,11 @@ window.addEventListener('beforeunload', (e) => { if (S.busy || S.jobs.some((j) =
 
 syncLogin(); drawState(); drawSettings(); drawTypes(); drawFields(); draw();
 listen(fillFrom);
+G.borrow(() => { // 다른 창에서 로그아웃함: 발급하던 중이 아니면 이 창의 자료도 지웁니다.
+  if (!S.busy && S.jobs.every((j) => j.done)) { window.location.reload(); return; }
+  syncLogin(); drawState(); notice('다른 창에서 로그아웃했습니다. 다시 로그인해 주세요.', true);
+}).then((ok) => ok && !S.busy && run('', async () => {
+  syncLogin(); await loadAll();
+  return $('notice').textContent || '열려 있는 창의 로그인을 이어받았습니다.';
+}));
 G.warmUp().catch((e) => notice(e.message, true));

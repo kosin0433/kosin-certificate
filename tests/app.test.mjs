@@ -238,6 +238,24 @@ test('게시판 표를 긁어 붙인 신청 글도 읽음', async () => {
   assert.deepEqual(errors, []); await ctx.close();
 });
 
+test('로그인된 창이 있으면 북마크로 연 새 창도 바로 이어서 쓰고, 로그아웃은 함께 됨', async () => {
+  const { ctx, page, errors } = await open();
+  const url = `http://127.0.0.1:${server.address().port}/README.md`;
+  await ctx.route(url, (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: `<div class="xe_content">${APPLY.replaceAll('\n', '<br>')}</div>` }));
+  const code = decodeURIComponent((await page.getAttribute('#bookmarklet', 'href')).slice(11));
+  const press = async () => { const board = await ctx.newPage(); await board.goto(url); const [app] = await Promise.all([ctx.waitForEvent('page'), board.evaluate((c) => { (0, eval)(c); }, code)]); await app.waitForFunction(() => document.querySelector('[name=church]')?.value === '시험교회'); return app; };
+  const before = await press(); await before.waitForTimeout(900);
+  assert.equal(await before.textContent('#login'), '구글 로그인'); await before.close(); // 로그인된 창이 없으면 그대로
+  await setup(page);
+  const app = await press(); await app.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && /^\d{4}-0001$/.test(document.getElementById('certNo').value));
+  assert.equal(await app.inputValue('[name=church]'), '시험교회'); await app.waitForSelector('.hit'); assert.match(await app.textContent('#notice'), /칸을 채웠습니다/);
+  assert.equal(await app.evaluate(() => window.__scopes), undefined); // 로그인 창을 다시 띄우지 않음
+  assert.deepEqual(await app.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
+  await page.click('#login'); await app.waitForFunction(() => document.getElementById('login')?.textContent === '구글 로그인' && document.querySelector('[name=church]')?.value === '');
+  await page.waitForTimeout(900); assert.equal(await page.textContent('#login'), '구글 로그인');
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
 test('PDF에 들어가는 글자가 빠지지 않음', async () => {
   const { ctx, page } = await open({ google: false });
   // 부분 글꼴의 글자 위치가 짝수로 맞아야 모든 글자가 나옵니다.
