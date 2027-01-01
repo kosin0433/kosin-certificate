@@ -50,9 +50,31 @@ async function requestToken(scope) {
 export const signIn = () => requestToken(FILE_SCOPE);
 export const allowMail = () => requestToken(`${FILE_SCOPE} ${MAIL_SCOPE}`);
 
+const forget = () => { token = null; expires = 0; granted = new Set(); account = ''; };
 export function signOut() {
-  if (token) window.google?.accounts?.oauth2?.revoke?.(token);
-  token = null; expires = 0; granted = new Set(); account = '';
+  if (token) { window.google?.accounts?.oauth2?.revoke?.(token); channel?.postMessage({ type: 'bye' }); }
+  forget();
+}
+
+// ---- 창 사이의 로그인 이어받기
+// 게시판 북마크는 새 창을 엽니다. 같은 사이트의 로그인된 창이 열려 있으면 그 창이 메모리에 든 토큰을 건네줍니다.
+// BroadcastChannel 은 같은 주소의 창끼리만 통하고, 어디에도 저장되지 않습니다.
+const me = crypto.randomUUID();
+const channel = window.BroadcastChannel ? new BroadcastChannel('kosin-cert-login') : null;
+let borrowed = null;
+let onSignOut = null;
+channel?.addEventListener('message', ({ data }) => {
+  if (data.type === 'ask' && signedIn()) channel.postMessage({ type: 'give', to: data.from, token, expires, account, granted: [...granted] });
+  if (data.type === 'give' && data.to === me && borrowed && !signedIn()) { ({ token, expires, account } = data); granted = new Set(data.granted); borrowed(true); }
+  if (data.type === 'bye' && token) { forget(); onSignOut?.(); }
+});
+/** 다른 창에 로그인이 있으면 이어받고 true. 없으면 잠깐 기다렸다가 false. */
+export async function borrow(signedOut) {
+  onSignOut = signedOut;
+  if (!channel || !configured()) return false;
+  const got = await new Promise((ok) => { borrowed = ok; channel.postMessage({ type: 'ask', from: me }); setTimeout(ok, 700, false); });
+  borrowed = null;
+  return got;
 }
 
 export class ApiError extends Error {
