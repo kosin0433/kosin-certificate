@@ -222,6 +222,17 @@ test('직인증명서에 그 교회 직인이 저절로 들어가고, 교회를 
   assert.deepEqual(errors, []); await ctx.close();
 });
 
+test('게시판 표를 긁어 붙인 신청 글도 읽음', async () => {
+  const { ctx, page, errors } = await open({ google: false });
+  const rows = [['신청인', '홍길동 목사'], ['노회명', '가나중부노회'], ['교회명', '시험교회'], ['대표자성명', '홍길동 목사'], ['신청증명서', '대표자'], ['부수', '1'], ['용도', '기부금납입증명서'], ['연락처', '000-0000-0000'], ['생년월일', '70.2.03']];
+  for (const sep of ['\t', '\n', '    ']) {
+    await page.click('#reset'); await page.fill('#applyText', rows.map((r) => r.join(sep)).join('\n')); await page.click('#readApply'); await idle(page, /일곱째 숫자/);
+    for (const [k, v] of Object.entries({ church: '시험교회', presbytery: '가나중부노회', name: '홍길동', purpose: '기부금납입증명서', rrn: '700203' })) assert.equal(await page.inputValue(`[name=${k}]`), v, k);
+    assert.equal(await page.textContent('#types [aria-pressed=true]'), '대표자');
+  }
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
 test('PDF에 들어가는 글자가 빠지지 않음', async () => {
   const { ctx, page } = await open({ google: false });
   // 부분 글꼴의 글자 위치가 짝수로 맞아야 모든 글자가 나옵니다.

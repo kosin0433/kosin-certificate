@@ -274,7 +274,8 @@ function fillFrom(raw, url = '') {
   fillPost();
   if (a.types.length) { S.types = new Set(a.types); [S.shown] = a.types; }
   clearFull(); showTab('make'); drawTypes(); drawFields(); draw();
-  notice(a.church ? '신청 글에서 칸을 채웠습니다. 맞는지 확인해 주세요.' : '신청 글에서 교회명을 찾지 못했습니다. 칸을 직접 채워 주세요.', !a.church);
+  const only6 = a.rrn?.length === 6 ? '\n생년월일만 있어 주민등록번호 일곱째 숫자는 직접 적어 주세요.' : '';
+  notice(a.church ? `신청 글에서 칸을 채웠습니다. 맞는지 확인해 주세요.${only6}` : '신청 글에서 교회명을 찾지 못했습니다. 칸을 직접 채워 주세요.', !a.church);
 }
 
 // ---------------------------------------------------------------- 발급
