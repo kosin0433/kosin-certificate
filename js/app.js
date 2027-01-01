@@ -5,6 +5,7 @@ import { Ledger, DEFAULTS, TakenError, pad, parseNumber } from './ledger.js';
 import { parseApplication, hideRrn, bookmarklet, listen } from './apply.js';
 import { parseAddressBook, search } from './address.js';
 import { METHODS, PAPER, onPaper, asPdf, blankPost, splitZip, destText, methodsOf, emailOf, postOf, remaining, sentChange, LABELS, perPage, labelPages, addressSheet } from './delivery.js';
+import * as Seals from './seals.js';
 import { sendMail, validEmail } from './mail.js';
 
 const $ = (id) => document.getElementById(id);
@@ -46,15 +47,7 @@ function field(f) {
   const v = S.form[f.key] ?? f.default ?? '';
   const set = (e) => { S.form[f.key] = e.target.value; later(); };
   if (f.type === 'career') return careerField();
-  if (f.type === 'image') {
-    const input = el('input', { type: 'file', accept: '.png,.jpg,.jpeg' });
-    input.onchange = () => run('', async () => {
-      const a = input.files[0] ? await readAsset(input.files[0]) : null;
-      if (a?.mime === 'application/pdf') throw new Error('직인은 PNG나 JPG 그림으로 넣어 주세요.');
-      S.form[f.key] = a; draw();
-    });
-    return el('label', { className: 'wide' }, f.label, input);
-  }
+  if (f.type === 'image') return sealField(f);
   let input;
   if (f.options) { input = el('select', {}, ...f.options.map((o) => el('option', { value: o, textContent: o }))); input.value = v; } else if (f.type === 'textarea') input = el('textarea', { rows: 4, value: v });
   else input = el('input', { value: f.key === 'rrn' ? rrnHead(v) : v, placeholder: f.placeholder || '', autocomplete: 'off' });
@@ -66,6 +59,62 @@ function field(f) {
   }
   if (f.key === 'church') return churchField(f, input);
   return el('label', { className: /addr|Addr|fact/.test(f.key) ? 'wide' : '' }, f.label, input);
+}
+// ---------------------------------------------------------------- 교회 직인
+let sealTurn = 0;
+const sealFor = (f) => (Seals.churchKey(f.church) ? `${Seals.churchKey(f.church)}|${Seals.presbyteryKey(f.presbytery)}` : '');
+const sealName = (x) => `${withoutDenom(x.church) || x.tab} (${[x.presbytery, x.pastor].filter(Boolean).join(', ')}${x.own ? ', 직접 저장한 직인' : x.tab ? `, 탭 「${x.tab}」` : ''})`;
+const useSeal = (asset, text, own = false) => { Object.assign(S.form, { churchSeal: asset, sealText: text, sealOwn: own, sealKey: sealFor(S.form) }); drawSeal(); draw(); };
+function sealField(f) {
+  const input = el('input', { type: 'file', accept: '.png,.jpg,.jpeg' });
+  input.onchange = () => input.files[0] && run('', async () => {
+    const a = await readAsset(input.files[0]);
+    if (a.mime === 'application/pdf') throw new Error('직인은 PNG나 JPG 그림으로 넣어 주세요.');
+    useSeal(a, `올린 파일: ${input.files[0].name}`, true);
+  });
+  const q = el('input', { id: 'sealQuery', placeholder: '교회 이름 일부', autocomplete: 'off' });
+  q.oninput = () => showSeals(Seals.searchAll(q.value), q.value ? '이름에 그 글자가 든 직인입니다.' : '');
+  const box = el('fieldset', { className: 'wide' }, el('legend', { textContent: f.label }), el('div', { id: 'sealNow' }), el('div', { id: 'sealHits' }),
+    ...(Seals.count() ? [el('label', {}, '직인 모음에서 직접 찾기', q)] : []), el('label', {}, '파일로 넣기 (PNG, JPG)', input));
+  queueMicrotask(() => { drawSeal(); matchSeal(true); });
+  return box;
+}
+const thumb = (a) => el('img', { className: 'seal', alt: '직인', src: URL.createObjectURL(new Blob([a.bytes], { type: a.mime })), onload: (e) => URL.revokeObjectURL(e.target.src) });
+function drawSeal() {
+  const f = S.form; const box = $('sealNow');
+  if (!box) return;
+  const can = f.churchSeal && f.sealOwn && G.signedIn() && f.church?.trim() && f.presbytery?.trim();
+  box.replaceChildren(...(f.churchSeal ? [thumb(f.churchSeal), el('p', { className: 'hint', textContent: `${f.sealText}\n교회 이름과 직인이 맞는지 꼭 확인해 주세요.` })] : [el('p', { className: 'hint', textContent: '아직 직인이 없습니다.' })]),
+    ...(can ? [el('button', { type: 'button', textContent: '이 교회 직인으로 저장', onclick: () => run('직인을 저장하는 중입니다.', async () => {
+      const x = await Seals.saveOwn({ church: churchFull(f.church), presbytery: presbyteryFull(f.presbytery), pastor: f.name, addr: f.churchAddr }, f.churchSeal);
+      f.sealOwn = false; f.sealText = sealName(x); drawSeal(); drawState();
+      return '저장했습니다. 다음부터 이 교회에는 이 직인이 저절로 들어갑니다.';
+    }) })] : []));
+}
+function showSeals(list, text) {
+  const box = $('sealHits');
+  if (!box) return;
+  const turnNow = ++sealTurn;
+  box.replaceChildren(...(text ? [el('p', { className: 'hint', textContent: text })] : []), ...list.slice(0, 8).map((x) => {
+    const b = el('button', { type: 'button', className: 'hit', textContent: sealName(x), onclick: () => run('', async () => useSeal(await Seals.image(x), sealName(x))) });
+    Seals.image(x).then((a) => { if (turnNow === sealTurn) b.prepend(thumb(a)); }).catch(() => {});
+    return b;
+  }));
+}
+/** 교회나 노회가 바뀌면 앞 교회의 직인을 빼고 새로 찾습니다. */
+async function matchSeal(redraw = false) {
+  const f = S.form; const key = sealFor(f);
+  if (locked() || !$('sealNow') || (!redraw && key === S.sealSeen)) return;
+  S.sealSeen = key;
+  if (f.churchSeal && f.sealKey && f.sealKey !== key) { f.churchSeal = null; drawSeal(); draw(); }
+  if (!Seals.count() || !key || f.churchSeal) { showSeals([], ''); return; }
+  const { auto, list } = Seals.find(f);
+  showSeals(auto ? [] : list, auto ? '' : list.length ? '비슷한 직인이 있습니다. 맞는 것을 눌러 주세요.' : '직인 모음에 이 교회가 없습니다. 파일로 넣어 주세요.');
+  if (!auto) return;
+  try {
+    const a = await Seals.image(auto);
+    if (S.form === f && sealFor(f) === key && !f.churchSeal && !locked()) useSeal(a, sealName(auto));
+  } catch (e) { notice(`직인을 가져오지 못했습니다. ${e.message}`, true); }
 }
 /** 주소록에서 찾는 이름과 증명서에 찍을 이름을 따로 둡니다. 찍을 이름은 고치기 전까지 찾는 이름을 따라갑니다. */
 function churchField(f, input) {
@@ -192,6 +241,7 @@ const later = () => { clearTimeout(timer); timer = setTimeout(draw, 200); };
 const paperView = () => onPaper(S.form.methods) && (S.paperView || !asPdf(S.form.methods));
 const imagesFor = (form, paper = paperView()) => ({ letterhead: paper ? null : S.images.letterhead, seal: S.images.seal, churchSeal: form.churchSeal });
 async function draw() {
+  matchSeal();
   const me = ++turn;
   const types = TYPES.filter((t) => S.types.has(t));
   if (!S.types.has(S.shown)) [S.shown] = types;
@@ -492,7 +542,14 @@ async function pickAddress(file) {
   S.book = book; S.bookName = file.name; drawState(); showHits();
   return `교회 ${book.length}곳을 읽었습니다.`;
 }
+async function pickSeals(file) {
+  if (!G.signedIn()) throw new Error('먼저 로그인해 주세요.');
+  const n = await Seals.savePack(file, (i, all) => notice(`교회 직인을 드라이브에 올리는 중입니다. (${i}/${all})`));
+  drawState(); drawFields(); draw();
+  return `교회 직인 ${n}개를 저장했습니다.`;
+}
 function drawState() {
+  $('stateSeals').textContent = Seals.count() ? `직인 ${Seals.count()}개` : '아직 없습니다.';
   $('ledgerState').textContent = !G.configured() ? '아직 구글 연결 값이 없습니다. 지금은 미리보기와 초안 PDF만 됩니다.' : !G.signedIn() ? '구글 로그인을 해 주세요.' : S.ledger ? '발급대장이 연결되어 있습니다.' : `${G.currentAccount()} 계정에 발급대장이 없습니다. 총회 업무용 계정이 맞으면 새로 만들어 주세요.`;
   $('ledgerCreate').hidden = !G.signedIn() || Boolean(S.ledger);
   for (const [r, [id]] of Object.entries(ASSETS)) $(`state${id}`).textContent = S.images[r] ? '들어 있습니다.' : '아직 없습니다.';
@@ -515,6 +572,7 @@ async function loadAll() {
   for (const role of Object.keys(ASSETS)) { const f = await G.findByRole(role); if (f) S.images[role] = await readAsset(await G.download(f.id)); }
   const a = await G.findByRole('address');
   if (a) { const j = JSON.parse(await (await G.download(a.id)).text()); S.book = j.book; S.bookName = j.name; }
+  await Seals.load();
   await refreshNo();
   drawState(); drawSettings(); drawFields(); draw();
   if (!$('tab-ledger').hidden) await loadRows();
@@ -547,6 +605,7 @@ $('saveSettings').onclick = () => run('저장하는 중입니다.', async () => 
   return S.ledger ? '저장했습니다.' : '이 창에서만 씁니다. 발급대장을 만들면 저장됩니다.';
 });
 for (const [role, [id]] of Object.entries(ASSETS)) $(`file${id}`).onchange = (e) => e.target.files[0] && run('파일을 읽는 중입니다.', () => pickAsset(role, e.target.files[0]));
+$('fileSeals').onchange = (e) => e.target.files[0] && run('교회 직인을 읽는 중입니다.', () => pickSeals(e.target.files[0]));
 $('fileAddress').onchange = (e) => e.target.files[0] && run('주소록을 읽는 중입니다.', () => pickAddress(e.target.files[0]));
 $('mailTo').oninput = labelSend; $('mailSend').onclick = send;
 $('bookmarklet').href = bookmarklet(window.location.origin + window.location.pathname);

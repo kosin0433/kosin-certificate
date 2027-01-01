@@ -60,3 +60,4 @@ dialog { width: min(560px, 94vw); border: 1px solid var(--line); border-radius: 
 }
 #labelList { max-height: 40vh; overflow: auto; margin-bottom: 10px; } #labelList span { white-space: pre-line; } #labelList .check { align-items: flex-start; } #labelList input { margin-top: 5px; }
 .post { margin-top: 8px; } #paperNote .chips { display: inline-flex; }
+img.seal { width: 72px; height: 72px; object-fit: contain; background: #fff; border: 1px solid var(--line); vertical-align: middle; margin-right: 10px; } #sealNow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; } #sealNow .hint { white-space: pre-line; margin: 0; }
