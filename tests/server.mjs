@@ -42,6 +42,14 @@ export class FakeGoogle {
       if (f) Object.assign(f, meta, { data }); else { f = { id: `f${++this.n}`, ...meta, data }; f.webViewLink = `https://drive.google.com/file/d/${f.id}/view`; this.files.push(f); }
       return ok({ id: f.id, name: f.name, webViewLink: f.webViewLink });
     }
+    if (p === '/v1/forms') { const f = { id: `f${++this.n}`, form: { info: q.postDataJSON().info, items: [] }, answers: [] }; this.files.push(f); return ok({ formId: f.id }); }
+    if (p.startsWith('/v1/forms/')) {
+      const [id, verb] = p.split('/')[3].split(':'); const f = this.files.find((x) => x.id === id);
+      if (verb === 'batchUpdate') { for (const r of q.postDataJSON().requests) if (r.createItem) { const { item } = r.createItem; f.form.items.push({ ...item, questionItem: { question: { ...item.questionItem.question, questionId: `q${f.form.items.length}` } } }); } return ok({}); }
+      if (verb) { Object.assign(f, q.postDataJSON().publishSettings); return ok({}); }
+      return p.endsWith('/responses') ? ok({ responses: f.answers }) : ok({ ...f.form, responderUri: `https://docs.google.com/forms/d/e/${id}/viewform` });
+    }
+    if (p.endsWith('/permissions')) { const f = this.files.find((x) => x.id === p.split('/')[4]); f.permission = q.postDataJSON(); return ok({ id: 'anyone' }); }
     if (p === '/drive/v3/files' && m === 'GET') { const role = u.searchParams.get('q').match(/value='([^']*)'/)[1]; return ok({ files: this.files.filter((f) => f.appProperties?.kosinCert === role).map(({ data, ...f }) => f) }); }
     if (p === '/drive/v3/files') { const f = { id: `f${++this.n}`, ...q.postDataJSON() }; this.files.push(f); return ok({ id: f.id }); }
     if (p.startsWith('/drive/v3/files/')) {

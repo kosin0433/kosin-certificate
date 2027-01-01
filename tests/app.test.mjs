@@ -73,7 +73,7 @@ test('신청 글부터 발급, 이메일까지', async () => {
 test('중간에 끊겨도 같은 번호로 이어서 발급하고, 전체 번호는 드라이브와 대장에 남지 않음', async () => {
   const { ctx, g, page, errors } = await open(); await setup(page); await fill(page);
   await page.click('#types >> text=대표자');
-  await page.check('#useFull'); await page.fill('#rrnFull', '800101-1234567');
+  await page.check('#useFull'); await page.fill('#rrnFull', '1234567');
   const calls = await page.evaluate(() => { window.__t = []; const o = window.PDFLib.PDFPage.prototype.drawText; window.PDFLib.PDFPage.prototype.drawText = function f(s, x) { window.__t.push(s); return o.call(this, s, x); }; return 0; });
   assert.equal(calls, 0);
   g.failUpload = 1;
@@ -226,14 +226,18 @@ test('게시판 표를 긁어 붙인 신청 글도 읽음', async () => {
   const { ctx, page, errors } = await open({ google: false });
   const rows = [['신청인', '홍길동 목사'], ['노회명', '가나중부노회'], ['교회명', '시험교회'], ['대표자성명', '홍길동 목사'], ['신청증명서', '대표자'], ['부수', '1'], ['용도', '기부금납입증명서'], ['연락처', '000-0000-0000'], ['생년월일', '70.2.03']];
   for (const sep of ['\t', '\n', '    ']) {
-    await page.click('#reset'); await page.fill('#applyText', rows.map((r) => r.join(sep)).join('\n')); await page.click('#readApply'); await idle(page, /일곱째 숫자/);
-    for (const [k, v] of Object.entries({ church: '시험교회', presbytery: '가나중부노회', name: '홍길동', purpose: '기부금납입증명서', rrn: '700203' })) assert.equal(await page.inputValue(`[name=${k}]`), v, k);
+    await page.click('#reset'); await page.fill('#applyText', rows.map((r) => r.join(sep)).join('\n')); await page.click('#readApply'); await idle(page, /첫 숫자에 1을/);
+    for (const [k, v] of Object.entries({ church: '시험교회', presbytery: '가나중부노회', name: '홍길동', purpose: '기부금납입증명서', rrn: '7002031' })) assert.equal(await page.inputValue(`[name=${k}]`), v, k);
     assert.equal(await page.textContent('#types [aria-pressed=true]'), '대표자');
   }
   const shows = (t) => page.waitForFunction((x) => document.querySelector('#sheet svg').textContent.includes(x), t);
-  await shows('700203-*******'); assert.match(await page.textContent('#rrnHint'), /일곱째/);
-  await page.fill('[name=rrn]', '7002031'); await shows('700203-1******'); assert.equal(await page.textContent('#rrnHint'), '');
-  await page.check('#useFull'); await page.fill('#rrnFull', '800101-1234567'); await shows('800101-1234567'); assert.equal(await page.inputValue('[name=rrn]'), '8001011');
+  await shows('700203-1******'); assert.match(await page.textContent('#rrnHint'), /여자는 2/);
+  await page.fill('[name=rrn]', ''); await page.type('[name=rrn]', '7002032'); await shows('700203-2******'); assert.equal(await page.textContent('#rrnHint'), ''); // 이어서 친 숫자가 이김
+  await page.press('[name=rrn]', 'Backspace'); await page.press('[name=rrn]', 'Tab'); assert.equal(await page.inputValue('[name=rrn]'), '7002031'); await shows('700203-1******'); // 비워 두면 1
+  await page.fill('[name=rrn]', '7002031'); assert.equal(await page.textContent('#rrnHint'), '');
+  await page.check('#useFull'); await page.fill('#rrnFull', '2345678'); await shows('700203-2345678'); assert.equal(await page.inputValue('[name=rrn]'), '7002032'); // 뒷자리 7자리만
+  await page.fill('#rrnFull', '7002031'); await shows('700203-2******'); // 앞자리를 잘못 적으면 쓰지 않음
+  await page.fill('#rrnFull', '800101-1234567'); await shows('800101-1234567'); assert.equal(await page.inputValue('#rrnFull'), '1234567'); assert.equal(await page.inputValue('[name=rrn]'), '8001011');
   await page.uncheck('#useFull'); await shows('800101-1******');
   assert.deepEqual(errors, []); await ctx.close();
 });
@@ -253,6 +257,95 @@ test('로그인된 창이 있으면 북마크로 연 새 창도 바로 이어서
   assert.deepEqual(await app.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
   await page.click('#login'); await app.waitForFunction(() => document.getElementById('login')?.textContent === '구글 로그인' && document.querySelector('[name=church]')?.value === '');
   await page.waitForTimeout(900); assert.equal(await page.textContent('#login'), '구글 로그인');
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('게시판 목록에서 북마크를 누르면 신청 글이 모두 신청함에 들어오고, 발급하면 목록에서 빠짐', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page);
+  const root = `http://127.0.0.1:${server.address().port}/board_TEST`;
+  const post = (i) => `<div class="rd"><table class="et_vars"><tr><th>신청인</th><td>신청${i} 목사</td></tr><tr><th>노회명</th><td>가나노회</td></tr><tr><th>교회명</th><td>시험교회</td></tr><tr><th>대표자성명</th><td>홍길동 목사</td></tr><tr><th>신청증명서</th><td>소속</td></tr><tr><th>생년월일</th><td>80.1.01</td></tr></table><div class="xe_content"><p>빨리 부탁합니다</p></div><div class="fdb_lst"><div class="xe_content">교회명 : 댓글교회</div></div></div>`;
+  const list = `<table class="bd_lst"><tr class="notice"><td><a href="/board_TEST/900001">공지</a></td></tr>${[1, 2, 3].map((i) => `<tr><td class="title"><a href="/board_TEST/10000${i}">신청합니다 ${i}</a>${i === 3 ? '<a class="replyNum" href="/board_TEST/100003#comment">1</a>' : ''}</td><td class="time">2027.01.0${i}</td></tr>`).join('')}</table>`;
+  await ctx.route(`${root}**`, (r) => { const n = r.request().url().match(/10000(\d)/)?.[1]; return n === '2' ? r.fulfill({ status: 500 }) : r.fulfill({ contentType: 'text/html; charset=utf-8', body: n ? post(n) : list }); });
+  const code = decodeURIComponent((await page.getAttribute('#bookmarklet', 'href')).slice(11));
+  const press = async (u) => { const board = await ctx.newPage(); await board.goto(u); const [app] = await Promise.all([ctx.waitForEvent('page'), board.evaluate((c) => { (0, eval)(c); }, code)]); return app; };
+  const app = await press(root); await app.waitForFunction(() => document.querySelectorAll('#inboxRows tr').length === 2 && document.getElementById('login').textContent === '로그아웃');
+  assert.match(await app.textContent('#notice'), /2건을 가져왔습니다. 1건은 읽지 못/);
+  assert.match(await app.textContent('#inboxRows tr >> nth=0'), /2027.01.01게시판신청1 목사시험교회홍길동소속새 신청/); assert.match(await app.textContent('#inboxRows tr >> nth=1'), /댓글 있음/);
+  if (OUT) await app.screenshot({ path: `${OUT}/inbox.png` });
+  app.on('dialog', (d) => d.accept());
+  await app.click('#inboxRows >> text=이 신청으로 만들기 >> nth=0'); await app.click('.hit >> nth=0'); // 생년월일만 있어도 1을 넣어 발급
+  await app.click('#approve'); await idle(app, /1건을 발급/); assert.equal(g.ledger[1][16], `${root}/100001`);
+  await app.click('[data-tab=inbox]'); await app.waitForFunction(() => document.querySelectorAll('#inboxRows tr').length === 1);
+  await app.click('#inboxRows >> text=숨기기'); await app.waitForFunction(() => document.querySelectorAll('#inboxRows tr').length === 0);
+  await app.check('#inboxAll'); assert.match(await app.textContent('#inboxRows'), /발급 \d{4}-0001[\s\S]*숨김/); await app.close();
+  const single = await press(`${root}/100001`); await single.waitForFunction(() => document.querySelector('[name=church]')?.value === '시험교회'); // 글 하나, 댓글은 읽지 않음
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('신청서를 만들어 열고, 들어온 신청이 신청함에 나옴', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page);
+  await page.evaluate(() => document.getElementById('formCreate').click()); await idle(page, /신청서를 만들었습니다/);
+  const f = g.files.find((x) => x.form); assert.deepEqual(f.permission, { type: 'anyone', role: 'reader', view: 'published' }); assert.deepEqual(f.publishState, { isPublished: true, isAcceptingResponses: true });
+  const say = { '신청하시는 분 성함': ['김신청'], '연락처 (휴대전화)': ['000-0000-0000'], '신청할 증명서': ['소속증명서', '대표자증명서'], '소속 노회': ['가나노회'], '교회 이름': ['시험교회'], '증명서에 들어갈 분의 성명': ['홍길동'], '그분의 직위 (예: 담임목사)': ['담임목사'], '그분의 주민등록번호 앞 7자리 (예: 700203-1)': ['800101-1'], '용도 (제출할 곳)': ['은행'], 부수: ['2'], '받는 방법': ['이메일 (PDF)', '우편'], '받을 이메일': ['a@example.com'], '우편으로 받을 우편번호': ['00009'], '우편으로 받을 주소': ['가나시 우편로 3'] };
+  f.answers.push({ responseId: 'R1', createTime: '2027-01-01T00:00:00Z', answers: Object.fromEntries(f.form.items.filter((i) => say[i.title]).map((i) => [i.questionItem.question.questionId, { textAnswers: { answers: say[i.title].map((value) => ({ value })) } }])) });
+  await page.click('[data-tab=inbox]'); await page.waitForSelector('#inboxRows tr'); assert.match(await page.textContent('#inboxRows'), /2027-01-01 09:00신청서김신청시험교회홍길동소속, 대표자우편, 이메일새 신청/);
+  await page.click('text=이 신청으로 만들기');
+  for (const [k, v] of Object.entries({ church: '시험교회', name: '홍길동', rrn: '8001011', purpose: '은행', copies: '2', email: 'a@example.com', postZip: '00009', postAddr: '가나시 우편로 3', postTo: '김신청', postTel: '000-0000-0000' })) assert.equal(await page.inputValue(`[name=${k}]`), v, k);
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('전에 발급한 분은 발급대장의 가린 번호가 채워지고, 다른 사람과 섞이지 않음', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page);
+  const add = (n, church, pres, name, rrn, state = '발급') => { const r = Array(19).fill(''); Object.assign(r, { 0: `2027-${n}`, 3: church, 4: pres, 5: name, 6: rrn, 11: state, 18: `u${n}` }); g.ledger.push(r); };
+  add('0001', '시험교회', '가나노회', '홍길동', '800101-1******'); add('0002', '시험교회', '가나노회', '홍길동', '800101-2******'); add('0003', '시험교회', '가나노회', '홍길동', '900909-1******', '취소');
+  add('0004', '둘교회', '가나노회', '김둘', '700101-1******'); add('0005', '둘교회', '가나노회', '김둘', '750505-1******');
+  await page.reload(); await page.click('#login'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor);
+  await page.click('[data-tab=make]');
+  const has = (v, hint) => page.waitForFunction(([x, h]) => document.querySelector('[name=rrn]').value === x && new RegExp(h).test(document.getElementById('rrnHint').textContent), [v, hint]);
+  const put = async (o) => { for (const [k, v] of Object.entries(o)) await page.fill(`[name=${k}]`, v); await page.press('[name=name]', 'Tab'); };
+  await put({ church: '시험교회', presbytery: '가나노회', name: '홍길동' }); await has('8001012', '2027-0002호'); // 가장 새 기록, 취소한 것은 빼고
+  await put({ presbytery: '다라노회' }); await has('', '^$'); // 노회가 다르면 다른 교회
+  await put({ presbytery: '가나노회', church: '둘교회', name: '김둘' }); await has('', '둘 이상');
+  await page.fill('[name=rrn]', '750505'); await page.press('[name=rrn]', 'Tab'); await put({}); await page.fill('[name=purpose]', '은행'); await has('7505051', '2027-0005호');
+  await page.click('#reset'); await put({ name: '홍길동' }); await page.fill('[name=rrn]', '850505'); await page.press('[name=rrn]', 'Tab'); await put({ church: '시험교회' }); await has('8505051', '1을 넣었'); // 생년월일이 다른 동명이인
+  await page.click('#reset'); await put({ name: '홍길동' }); await page.fill('[name=rrn]', '8001011'); await put({ church: '시험교회' }); await page.waitForTimeout(500); await has('8001011', '^$'); // 직접 적은 번호는 그대로
+  await page.fill('#applyText', '교회명 : 시험교회\n성명 : 홍길동\n생년월일 : 80.1.1'); await page.click('#readApply'); await has('8001012', '2027-0002호');
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('전체 번호는 암호화한 보관함에만 저장하고, 뒷자리를 불러오며, 예전 대장을 가져옴', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page);
+  const pw = 'test-pass-1';
+  await page.fill('#vaultNew', pw); await page.fill('#vaultNew2', 'other-pass'); await page.click('#vaultCreate'); await idle(page, /서로 다릅니다/);
+  await page.fill('#vaultNew2', pw); await page.click('#vaultCreate'); await idle(page, /만들었습니다/);
+  // 예전 대장: 해마다 탭, 제목 줄 위치가 다르고 번호 모양이 섞여 있음
+  const old = await page.evaluate(() => {
+    const X = window.XLSX; const wb = X.utils.book_new(); const h = ['번  호 ', '노  회', '교  회', '대 표 자', '주 민 번 호', '증 명 종 류'];
+    const add = (n, rows) => X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(rows), n);
+    add('2025년증명', [h, [1, '가나', '옛교회', '김 옛 목사', '700101-1111111', '소속'], [2, '가나', '시험', '박둘', '750505-1', '소속']]);
+    add('2026년증명', [[''], ['표'], h, [1, '가나', '시험', '김옛', '700101-1', '소속'], [2, '가나', '시험', '이둘', '800202-2222222', '소속'], [3, '다라', '시험', '이둘', '900909-1333333', '소속'], [4, '가나', '시험', '틀림', '999999-1', '소속']]);
+    add('26주소록', [['교회/직분', '이름', '노회'], ['시험', '아무', '가나']]);
+    return [...new Uint8Array(X.write(wb, { type: 'array', bookType: 'xlsx' }))];
+  });
+  await page.setInputFiles('#vaultImport', { name: 'old.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from(old) }); await idle(page, /4명을 읽어 새로 4명.*전체 번호가 있는 분은 3명/);
+  await fill(page); await page.check('#useFull'); await page.waitForFunction(() => /보관된 번호가 없습니다/.test(document.getElementById('vaultBox').textContent));
+  await page.fill('#rrnFull', '1234567'); await page.click('#approve'); await idle(page, /발급했습니다[\s\S]*보관함에 저장했습니다/);
+  // 드라이브 어디에도 풀린 번호, 이름, 비밀번호가 없음
+  const vault = g.files.filter((f) => f.appProperties?.kosinCert === 'vault'); assert.equal(vault.length, 1);
+  assert.doesNotMatch(vault[0].data.toString(), /1234567|1111111|이둘|시험/); assert.doesNotMatch(JSON.stringify(g.ledger), /1234567|1111111/);
+  assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+  // 새로 연 창: 비밀번호를 넣어야 불러옴
+  await page.reload(); await page.click('#login'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor);
+  await fill(page); await page.check('#useFull'); await page.fill('#vaultPw', 'wrong-pass'); await page.press('#vaultPw', 'Enter'); await idle(page, /맞지 않습니다/);
+  await page.fill('#vaultPw', pw); await page.press('#vaultPw', 'Enter');
+  const back = (v) => page.waitForFunction((x) => document.getElementById('rrnFull').value === x, v);
+  await back('1234567'); if (OUT) await page.screenshot({ path: `${OUT}/vault.png`, fullPage: true });
+  await page.fill('[name=name]', '이둘'); await page.click('#approve'); await idle(page, /뒷자리 7자리를/); await back(''); // 이름만 바꾸면 앞사람 번호를 바로 비움
+  await page.fill('[name=rrn]', ''); await page.fill('[name=presbytery]', ''); await page.waitForFunction(() => document.querySelectorAll('#vaultBox .hit').length === 2); // 같은 이름이 둘이면 고르게 함
+  await page.click('#vaultBox .hit >> text=900909'); await back('1333333'); assert.equal(await page.inputValue('[name=rrn]'), '9009091');
+  await page.fill('[name=name]', '김옛'); await page.fill('[name=rrn]', '700101'); await page.press('[name=rrn]', 'Tab'); await back('1111111'); // 옛 해의 전체 번호와 새 해의 교회
+  await page.click('[data-tab=settings]'); await page.fill('#vaultQuery', '이둘');
+  await page.click('#vaultHits button >> nth=0'); await idle(page, /지웠습니다/); await page.fill('#vaultQuery', '이둘'); assert.equal(await page.locator('#vaultHits button').count(), 1);
   assert.deepEqual(errors, []); await ctx.close();
 });
 

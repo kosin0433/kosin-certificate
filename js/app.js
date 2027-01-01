@@ -1,10 +1,12 @@
-import { TYPES, CERTS, MAX_CAREER, fieldsFor, prepare, missing, maskRrn, rrnHead, fullRrn, churchFull, presbyteryFull, DENOM, withoutDenom, printedChurch } from './certs.js';
+import { TYPES, CERTS, MAX_CAREER, fieldsFor, prepare, missing, maskRrn, rrnHead, rrnOrOne, fullRrn, churchFull, presbyteryFull, DENOM, withoutDenom, printedChurch } from './certs.js';
 import { preview, makePdf, readAsset } from './render.js';
 import * as G from './google.js';
 import { Ledger, DEFAULTS, TakenError, pad, parseNumber } from './ledger.js';
 import { parseApplication, hideRrn, bookmarklet, listen } from './apply.js';
 import { parseAddressBook, search } from './address.js';
 import { METHODS, PAPER, onPaper, asPdf, blankPost, splitZip, destText, methodsOf, emailOf, postOf, remaining, sentChange, LABELS, perPage, labelPages, addressSheet } from './delivery.js';
+import * as Vault from './vault.js';
+import * as Inbox from './inbox.js';
 import * as Seals from './seals.js';
 import { sendMail, validEmail } from './mail.js';
 
@@ -56,13 +58,105 @@ function field(f) {
   if (f.key === 'rrn') {
     input.inputMode = 'numeric'; input.placeholder = '8001011';
     const hint = el('p', { id: 'rrnHint', className: 'hint' });
-    const tell = () => { hint.textContent = input.value.length === 6 ? '생년월일만 있습니다. 일곱째 숫자를 이어서 적어야 발급됩니다. (남 1, 여 2, 2000년 이후 출생은 남 3, 여 4)' : ''; };
-    input.oninput = () => { input.value = rrnHead(input.value); S.form.rrn = input.value; tell(); later(); };
-    tell();
+    input.oninput = () => { input.value = rrnHead(input.value); S.form.rrnAuto = input.value.length === 6; S.form.rrn = rrnOrOne(input.value); S.form.rrnFrom = ''; hint.textContent = rrnNote(); later(); };
+    input.onchange = () => { input.value = S.form.rrn; later(); }; // 적는 동안에는 일곱째 숫자를 이어서 칠 수 있게 두고, 칸을 벗어날 때 1을 보여 줌
+    hint.textContent = rrnNote();
     return el('div', {}, el('label', {}, f.label, input), hint);
   }
   if (f.key === 'church') return churchField(f, input);
   return el('label', { className: /addr|Addr|fact/.test(f.key) ? 'wide' : '' }, f.label, input);
+}
+// ---------------------------------------------------------------- 전에 발급한 기록에서 주민등록번호(가림) 가져오기
+const rrnNote = () => S.form.rrnFrom || (S.form.rrnAuto ? '뒷자리 첫 숫자에 1을 넣었습니다. 여자는 2, 2000년 이후 출생은 남 3, 여 4로 고쳐 주세요.' : '');
+const squash = (v) => String(v || '').replace(/\s/g, '');
+/**
+ * 이름과 생년월일이 같은 기록이 있으면 일곱째 숫자를 채웁니다. 생년월일을 적지 않았으면 이름, 교회, 노회가 같은 사람이 한 명일 때만 채웁니다.
+ * 직접 적은 번호는 바꾸지 않습니다.
+ */
+function recall() {
+  const f = S.form; const box = document.querySelector('[name=rrn]');
+  if (locked() || !box || (document.activeElement === box && box.value && !f.rrnFrom) || $('useFull').checked) return;
+  const birth = f.rrnAuto ? f.rrn.slice(0, 6) : ''; const key = [f.name, f.church, f.presbytery, birth].map(squash).join('|');
+  if (f.rrnKey === key) return;
+  if (f.rrnFrom && !birth) Object.assign(f, { rrn: '', rrnFrom: '' }); // 이름이나 교회를 고치면 앞사람 번호를 비움
+  f.rrnKey = key;
+  if (squash(f.name) && (birth || !f.rrn)) {
+    const issued = S.rows.filter((r) => r.상태 !== '취소' && /^\d{6}-[1-8]\*{6}$/.test(r['주민등록번호(가림)'])).map((r) => ({
+      n: r.성명, p: r.노회, h: rrnHead(r['주민등록번호(가림)']), at: [r.교회명, r.비고.match(/주소록 이름: (.+)$/)?.[1]], from: `발급대장의 ${r.발급번호}호(${r.교회명})` }));
+    const kept = Vault.list().map((x) => ({ ...x, at: [x.c], from: `보관함(${x.c})` }));
+    const old = [...issued, ...kept].filter((x) => Vault.nameKey(x.n) === Vault.nameKey(f.name) && (birth ? x.h.startsWith(birth) : x.at.some((c) => Vault.sameChurch({ c, p: x.p }, f.church, f.presbytery))));
+    if (new Set(old.map((x) => x.h.slice(0, 6))).size > 1) f.rrnFrom = '이름과 교회가 같은 분이 둘 이상 있어 번호를 채우지 않았습니다.';
+    else if (old.length) Object.assign(f, { rrn: old[0].h, rrnFrom: `${old[0].from} 기록에서 가져왔습니다. 다르면 고쳐 주세요.`, rrnAuto: false });
+  }
+  box.value = f.rrn || ''; $('rrnHint').textContent = rrnNote();
+  if (document.activeElement === box) box.select(); // 바로 고쳐 칠 수 있게
+}
+// ---------------------------------------------------------------- 전체 번호 보관함
+const masked = (x) => `${x.n} ${maskRrn(x.h)} ${[x.c, x.p].filter(Boolean).join(', ')}`;
+function unlocker(id, done) {
+  const pw = el('input', { type: 'password', id, autocomplete: 'off' });
+  const go = () => run('보관함을 여는 중입니다.', async () => { const v = pw.value; pw.value = ''; await Vault.unlock(v); S.form.rrnKey = ''; S.fullKey = ''; drawVault(); draw(); done?.(); return '보관함을 열었습니다. 이 창을 닫을 때까지 열려 있습니다.'; });
+  pw.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  return el('div', { className: 'actions' }, el('label', {}, '보관함 비밀번호', pw), el('button', { type: 'button', textContent: '열기', onclick: go }));
+}
+/** 「전체 번호로 발급」을 켰을 때 그 한 사람의 뒷자리를 찾습니다. 이름, 생년월일, 교회가 모두 같은 한 명일 때만 저절로 채우고, 아니면 고르게 합니다. */
+function recallFull() {
+  const out = $('vaultBox'); const f = S.form; const input = $('rrnFull');
+  if (!$('useFull').checked || locked()) return;
+  const birth = rrnHead(f.rrn).slice(0, 6);
+  const key = [!Vault.exists() ? '없음' : Vault.isOpen() ? '열림' : '잠김', ...(Vault.isOpen() ? [f.name, f.church, f.presbytery, birth] : [])].map(squash).join('|');
+  if (S.fullKey === key) return;
+  if (S.fullAuto && input.value === S.fullAuto) input.value = ''; // 사람이 바뀌면 앞사람 번호를 비움
+  S.fullKey = key; S.fullAuto = '';
+  const say = (t) => el('p', { className: 'hint', textContent: t });
+  if (!Vault.exists()) { out.replaceChildren(say('설정에서 「전체 주민번호 보관함」을 만들면, 적은 번호를 저장해 두고 다음부터 불러옵니다.')); return; }
+  if (!Vault.isOpen()) { out.replaceChildren(unlocker('vaultPw')); return; }
+  if (!squash(f.name)) { out.replaceChildren(say('성명을 적으면 보관함에서 찾습니다.')); return; }
+  const use = (x) => {
+    f.rrn = x.h; f.rrnAuto = false; f.rrnFrom = ''; input.value = x.b; S.fullAuto = x.b;
+    S.fullKey = ['열림', f.name, f.church, f.presbytery, x.h.slice(0, 6)].map(squash).join('|');
+    const box = document.querySelector('[name=rrn]'); if (box) { box.value = x.h; $('rrnHint').textContent = ''; }
+    out.replaceChildren(say(`보관함에서 가져왔습니다. (${[x.c, x.p].filter(Boolean).join(', ')})${x.x ? ' 예전 대장에 다른 번호도 있으니 꼭 확인해 주세요.' : ''}`)); later();
+  };
+  const near = Vault.list().filter((x) => x.b && Vault.nameKey(x.n) === Vault.nameKey(f.name) && (birth.length === 6 ? x.h.startsWith(birth) : Vault.sameChurch(x, f.church, f.presbytery)));
+  if (near.length === 1 && birth.length === 6 && Vault.sameChurch(near[0], f.church, f.presbytery) && !input.value) { use(near[0]); return; }
+  out.replaceChildren(...(near.length ? [say('보관함에서 찾았습니다. 맞는 분을 누르면 채워집니다.'), ...near.slice(0, 10).map((x) => el('button', { type: 'button', className: 'hit', textContent: masked(x), onclick: () => use(x) }))]
+    : [say('보관된 번호가 없습니다. 뒷자리 7자리를 적으면 발급할 때 암호화해 저장합니다.')]));
+}
+/** 발급이 끝난 전체 번호를 보관합니다. 저장하지 못해도 발급은 끝난 것입니다. */
+async function keepFull() {
+  const k = S.keep; S.keep = null;
+  if (!k || !Vault.exists()) return '';
+  if (!Vault.isOpen()) return '\n보관함이 닫혀 있어 전체 번호는 저장하지 않았습니다.';
+  const old = Vault.list().find((x) => x.b && Vault.nameKey(x.n) === Vault.nameKey(k.n) && x.h + x.b.slice(1) === k.full.replace(/\D/g, '') && Vault.sameChurch(x, k.c, k.p));
+  if (old) return '';
+  try { await Vault.put(k); drawVault(); return '\n전체 번호를 보관함에 저장했습니다.'; } catch (e) { return `\n전체 번호는 보관함에 저장하지 못했습니다. ${e.message}`; }
+}
+function drawVault() {
+  const box = $('vaultPanel'); const all = Vault.list();
+  $('stateVault').textContent = !G.signedIn() ? '로그인하면 쓸 수 있습니다.' : S.vaultError || (!Vault.exists() ? '아직 없습니다.' : !Vault.isOpen() ? '잠겨 있습니다.' : `열려 있습니다. ${all.length}명 (전체 번호 ${all.filter((x) => x.b).length}명)`);
+  if (!G.signedIn() || S.vaultError) { box.replaceChildren(); return; }
+  if (!Vault.exists()) {
+    const [a, b] = ['vaultNew', 'vaultNew2'].map((id) => el('input', { type: 'password', id, autocomplete: 'off' }));
+    box.replaceChildren(el('label', {}, '새 비밀번호 (8자 이상)', a), el('label', {}, '한 번 더', b), el('button', { type: 'button', id: 'vaultCreate', textContent: '보관함 만들기', onclick: () => run('보관함을 만드는 중입니다.', async () => {
+      if (a.value.length < 8) throw new Error('비밀번호를 8자 이상으로 적어 주세요.');
+      if (a.value !== b.value) throw new Error('두 비밀번호가 서로 다릅니다.');
+      await Vault.create(a.value); S.fullKey = ''; drawVault(); draw(); return '보관함을 만들었습니다. 비밀번호를 잊지 않게 따로 적어 두세요.';
+    }) }));
+    return;
+  }
+  if (!Vault.isOpen()) { box.replaceChildren(unlocker('vaultPw2')); return; }
+  const file = el('input', { type: 'file', id: 'vaultImport', accept: '.xlsx,.xls' });
+  file.onchange = () => file.files[0] && run('예전 발급대장을 읽는 중입니다. 잠시 걸립니다.', async () => {
+    const found = Vault.readOld(await file.files[0].arrayBuffer()); file.value = '';
+    const added = await Vault.merge(found); S.form.rrnKey = ''; S.fullKey = ''; drawVault(); draw();
+    return `${found.length}명을 읽어 새로 ${added}명을 보관함에 넣었습니다. 전체 번호가 있는 분은 ${found.filter((x) => x.b).length}명입니다. 원본 파일은 그대로입니다.`;
+  });
+  const hits = el('div', { id: 'vaultHits' }); const q = el('input', { id: 'vaultQuery', autocomplete: 'off' });
+  q.oninput = () => hits.replaceChildren(...(squash(q.value).length < 2 ? [] : Vault.list().filter((x) => x.n.includes(squash(q.value))).slice(0, 20).map((x) => el('p', {}, `${masked(x)}${x.b ? ' (전체 번호 있음)' : ''} `,
+    el('button', { type: 'button', textContent: '지우기', onclick: () => window.confirm(`${masked(x)}\n이 분의 번호를 보관함에서 지울까요? 되돌릴 수 없습니다.`) && run('지우는 중입니다.', async () => { await Vault.remove(x); drawVault(); return '보관함에서 지웠습니다.'; }) })))));
+  box.replaceChildren(el('label', {}, '예전 발급대장(엑셀)에서 가져오기', file), el('label', {}, '이름으로 찾아 지우기', q), hits,
+    el('button', { type: 'button', textContent: '잠그기', onclick: () => { Vault.lock(); S.fullKey = ''; drawVault(); draw(); } }));
 }
 // ---------------------------------------------------------------- 교회 직인
 let sealTurn = 0;
@@ -245,7 +339,7 @@ const later = () => { clearTimeout(timer); timer = setTimeout(draw, 200); };
 const paperView = () => onPaper(S.form.methods) && (S.paperView || !asPdf(S.form.methods));
 const imagesFor = (form, paper = paperView()) => ({ letterhead: paper ? null : S.images.letterhead, seal: S.images.seal, churchSeal: form.churchSeal });
 async function draw() {
-  matchSeal();
+  matchSeal(); recall(); recallFull();
   const me = ++turn;
   const types = TYPES.filter((t) => S.types.has(t));
   if (!S.types.has(S.shown)) [S.shown] = types;
@@ -269,6 +363,7 @@ function fillFrom(raw, url = '') {
   $('applyText').value = a.text;
   S.form = { ...blankForm(), source: hideRrn(url) };
   for (const k of ['church', 'presbytery', 'name', 'churchAddr', 'addr', 'role', 'rrn', 'purpose', 'email', 'fax']) if (a[k]) S.form[k] = a[k];
+  S.form.rrnAuto = S.form.rrn?.length === 6; S.form.rrn = rrnOrOne(S.form.rrn);
   if (a.copies && /\d/.test(a.copies)) S.form.copies = a.copies;
   if (a.sex) S.form.sex = a.sex.includes('여') ? '여' : '남';
   if (a.methods.length) S.form.methods = a.methods;
@@ -278,21 +373,23 @@ function fillFrom(raw, url = '') {
   fillPost();
   if (a.types.length) { S.types = new Set(a.types); [S.shown] = a.types; }
   clearFull(); showTab('make'); drawTypes(); drawFields(); draw();
-  const only6 = a.rrn?.length === 6 ? '\n생년월일만 있어 주민등록번호 일곱째 숫자는 직접 적어 주세요.' : '';
+  const only6 = S.form.rrnAuto ? '\n생년월일만 있어 주민등록번호 뒷자리 첫 숫자에 1을 넣었습니다.' : '';
   notice(a.church ? `신청 글에서 칸을 채웠습니다. 맞는지 확인해 주세요.${only6}` : '신청 글에서 교회명을 찾지 못했습니다. 칸을 직접 채워 주세요.', !a.church);
 }
 
 // ---------------------------------------------------------------- 발급
-function clearFull() { $('useFull').checked = false; $('rrnFull').value = ''; $('fullBox').hidden = true; }
-/** 전체 번호 칸에 13자리를 다 적었을 때만 그 번호. 미리보기와 초안에 씁니다. */
-const typedFull = () => ($('useFull').checked && fullRrn($('rrnFull').value) ? $('rrnFull').value : '');
+function clearFull() { S.fullKey = ''; S.fullAuto = ''; $('vaultBox').replaceChildren(); $('useFull').checked = false; $('rrnFull').value = ''; $('fullBox').hidden = true; }
+/** 위 칸의 생년월일 6자리와 여기 적은 뒷자리 7자리를 이은 번호. 다 적지 않았거나 서로 맞지 않으면 빈 값. */
+const joined = () => { const head = rrnHead(S.form.rrn); const back = $('rrnFull').value; return head.length === 7 && /^[1-8]\d{6}$/.test(back) && back[0] === head[6] && back.slice(0, 6) !== head.slice(0, 6) ? fullRrn(head.slice(0, 6) + back) : ''; };
+const typedFull = () => ($('useFull').checked ? joined() : '');
 function readFull() {
   if (!$('useFull').checked) return '';
-  const v = fullRrn($('rrnFull').value);
-  if (!v) throw new Error('전체 주민등록번호 13자리를 적거나, 전체 번호 발급을 꺼 주세요.');
-  if (rrnHead(S.form.rrn) && rrnHead(S.form.rrn) !== rrnHead(v)) throw new Error('전체 번호와 앞 7자리가 서로 다릅니다.');
-  S.form.rrn = rrnHead(v);
-  return v;
+  const head = rrnHead(S.form.rrn); const back = $('rrnFull').value;
+  if (head.length !== 7) throw new Error('위의 주민등록번호 칸에 생년월일 6자리를 먼저 적어 주세요.');
+  if (back.length !== 7) throw new Error('주민등록번호 뒷자리 7자리를 적거나, 전체 번호 발급을 꺼 주세요.');
+  if (back.slice(0, 6) === head.slice(0, 6) || !/^[1-8]/.test(back)) throw new Error('생년월일이 아니라 주민등록번호 뒷자리 7자리를 적어 주세요.');
+  if (!joined()) throw new Error('위 칸의 일곱째 숫자와 뒷자리의 첫 숫자가 서로 다릅니다.');
+  return joined();
 }
 const baseName = (type, form, number) => [number || '초안', withoutDenom(printedChurch(form)) || form.name, CERTS[type].file].filter(Boolean).join('_').replace(/[\\/:*?"<>|]/g, '');
 
@@ -315,6 +412,7 @@ async function startJobs() {
   if (!S.ledger) throw new Error('설정에서 발급대장을 먼저 만들어 주세요.');
   if (!S.images.letterhead || !S.images.seal) throw new Error('설정에서 레터지와 총회장 직인을 먼저 넣어 주세요.');
   if (!S.settings.총회장.trim()) throw new Error('설정에서 총회장 이름을 먼저 적어 주세요.');
+  recall(); recallFull(); // 방금 고친 이름이 미리보기에 반영되기 전이라도 앞사람 번호로 나가지 않게
   const rrnFull = readFull();
   const types = TYPES.filter((t) => S.types.has(t));
   for (const t of types) { const m = missing(t, S.form); if (m.length) throw new Error(`${CERTS[t].file}에 빠진 칸이 있습니다: ${m.join(', ')}`); }
@@ -342,6 +440,7 @@ async function startJobs() {
   const form = { ...S.form, methods: [...methods], post: { ...post }, career: S.form.career.map((c) => ({ ...c })) };
   const common = { form, rrnFull, date: today(), president: S.settings.총회장, images: imagesFor(form, false), paperImages: imagesFor(form, true) };
   S.jobs = types.map((type, i) => ({ type, uid: crypto.randomUUID(), want: manual ? parseNumber(numbers[i]) : null, ...common }));
+  S.keep = rrnFull && types.some((t) => CERTS[t].fields.some((x) => x.key === 'rrn')) ? { n: form.name.trim(), c: withoutDenom(churchFull(form.church)), p: presbyteryFull(form.presbytery || form.ordPresbytery), full: rrnFull } : null;
   clearFull();
   return true;
 }
@@ -389,7 +488,8 @@ const approve = () => run('발급하는 중입니다. 창을 닫지 마세요.',
   try { for (const j of S.jobs) if (!j.done) await issue(j); } catch (e) {
     throw new Error(`${e.message}\n「이어서 발급」을 누르면 이미 받은 번호는 그대로 두고 계속합니다.`);
   } finally { drawResult(); draw(); }
-  return `${S.jobs.length}건을 발급했습니다.`;
+  await readRows().catch(() => {}); // 못 읽어도 발급은 끝난 것
+  return `${S.jobs.length}건을 발급했습니다.${await keepFull()}`;
 });
 async function printJobs(jobs) {
   await Promise.all(jobs.flatMap((j) => [...j.paperSvg.querySelectorAll('image')]).map((i) => { const p = new Image(); p.src = i.getAttribute('href'); return p.decode(); }));
@@ -496,8 +596,9 @@ $('labelExcel').onclick = withLabels((list) => save(addressSheet(list), `우편�
 $('labelCopy').onclick = withLabels(async (list) => { await navigator.clipboard.writeText(list.map((p) => [`(${p.zip}) ${p.addr}`, p.to, p.tel].filter(Boolean).join('\n')).join('\n\n')); $('labelDialog').close(); notice('주소를 복사했습니다.'); });
 
 // ---------------------------------------------------------------- 발급대장 화면
+const readRows = async () => { S.rows = S.ledger ? (await S.ledger.rows()).reverse() : []; S.form.rrnKey = ''; }; // 새 기록이 먼저
 async function loadRows() {
-  S.rows = S.ledger ? (await S.ledger.rows()).reverse() : [];
+  await readRows();
   drawRows();
 }
 function drawRows() {
@@ -533,6 +634,35 @@ const mailRow = (r) => run('PDF를 가져오는 중입니다.', async () => {
   return r.비고.includes('전체 번호') ? '드라이브에 둔 파일이라 주민등록번호가 가려져 있습니다.' : '';
 });
 
+// ---------------------------------------------------------------- 신청함
+Object.assign(S, { board: [], formItems: [], applyForm: null, formError: '' });
+async function loadInbox() {
+  if (!G.signedIn()) { drawInbox(); return; }
+  await loadRows(); await Inbox.loadHidden();
+  if (S.applyForm) S.formItems = await Inbox.responses(S.applyForm);
+  drawInbox();
+}
+const when = (v) => (/^\d{4}-\d\d-\d\dT/.test(v) && !Number.isNaN(Date.parse(v)) ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' }).format(new Date(v)) : v);
+function drawInbox() {
+  const all = [...S.board, ...S.formItems].map((x) => {
+    const done = S.rows.filter((r) => r.신청글 === x.source && r.상태 !== '취소').map((r) => r.발급번호);
+    return { ...x, a: parseApplication(x.text), done, hide: Inbox.isHidden(x.source) };
+  });
+  const list = all.filter((x) => $('inboxAll').checked || (!x.done.length && !x.hide));
+  $('inboxHint').textContent = ['게시판 신청은 kosin.org의 증명서신청 목록에서 북마크를 누르면 여기로 들어옵니다.',
+    all.length ? `신청 ${all.length}건 가운데 ${list.length}건을 보여 줍니다.` : '아직 불러온 신청이 없습니다.'].filter(Boolean).join('\n');
+  const b = (t, f) => el('button', { type: 'button', textContent: t, onclick: f });
+  $('inboxRows').replaceChildren(...list.map((x) => el('tr', { className: x.hide ? 'void' : '' },
+    ...[when(x.when), x.kind, x.a.to || x.title || '', x.a.church || '', x.a.name || '', x.a.types.join(', '), x.a.methods.join(', '),
+      x.done.length ? `발급 ${x.done.join(', ')}` : x.hide ? '숨김' : x.replied ? '댓글 있음' : '새 신청'].map((v) => el('td', { textContent: v })),
+    el('td', {}, b('이 신청으로 만들기', () => fillFrom(x.text, x.source)),
+      ...(G.signedIn() ? [b(x.hide ? '다시 보이기' : '숨기기', () => run('', async () => { await Inbox.setHidden(x.source, !x.hide); drawInbox(); }))] : [])))));
+}
+function receiveList(items, failed) {
+  S.board = items; showTab('inbox');
+  notice(items.length ? `게시판에서 신청 글 ${items.length}건을 가져왔습니다.${failed ? ` ${failed}건은 읽지 못했습니다.` : ''}` : '게시판에서 신청 글을 읽지 못했습니다. 증명서신청 목록 화면에서 북마크를 눌러 주세요.', !items.length || failed > 0);
+}
+
 // ---------------------------------------------------------------- 설정
 const ASSETS = { letterhead: ['Letterhead', '레터지'], seal: ['Seal', '총회장 직인'] };
 async function pickAsset(role, file) {
@@ -561,6 +691,10 @@ function drawState() {
   $('ledgerCreate').hidden = !G.signedIn() || Boolean(S.ledger);
   for (const [r, [id]] of Object.entries(ASSETS)) $(`state${id}`).textContent = S.images[r] ? '들어 있습니다.' : '아직 없습니다.';
   $('stateAddress').textContent = S.book.length ? `교회 ${S.book.length}곳 (${S.bookName || ''})` : '아직 없습니다.';
+  $('stateForm').textContent = !G.signedIn() ? '로그인하면 신청서를 만들 수 있습니다.' : S.applyForm ? `신청서가 열려 있습니다.\n${S.applyForm.url}` : S.formError || '아직 신청서가 없습니다. 만들면 주소를 아는 사람은 누구나 신청할 수 있습니다.';
+  $('formCreate').hidden = !G.signedIn() || Boolean(S.applyForm) || Boolean(S.formError);
+  for (const id of ['formCopy', 'formLink', 'formEdit']) $(id).hidden = !S.applyForm;
+  if (S.applyForm) { $('formLink').href = S.applyForm.url; $('formEdit').href = S.applyForm.edit; }
   $('ledgerLink').hidden = !S.ledger; if (S.ledger) $('ledgerLink').href = S.ledger.url;
 }
 /** 저장한 값으로 문구 칸을 다시 그립니다. 적는 중인 내용이 지워지므로 저장된 값을 새로 읽었을 때만 부릅니다. */
@@ -580,8 +714,13 @@ async function loadAll() {
   const a = await G.findByRole('address');
   if (a) { const j = JSON.parse(await (await G.download(a.id)).text()); S.book = j.book; S.bookName = j.name; }
   await Seals.load();
-  await refreshNo();
+  try { await Vault.load(); S.vaultError = ''; } catch (e) { S.vaultError = `보관함을 불러오지 못했습니다. ${e.message}`; } // 못 읽어도 발급은 되어야 함
+  drawVault();
+  // 신청서를 못 읽어도 증명서 발급은 되어야 합니다.
+  try { S.applyForm = await Inbox.findForm(); S.formError = ''; } catch (e) { S.applyForm = null; S.formError = `신청서를 불러오지 못했습니다. ${e.message}`; }
+  await refreshNo(); await readRows();
   drawState(); drawSettings(); drawFields(); draw();
+  if (!$('tab-inbox').hidden) await loadInbox();
   if (!$('tab-ledger').hidden) await loadRows();
 }
 const login = () => {
@@ -593,18 +732,28 @@ const login = () => {
 
 function showTab(name) {
   for (const b of document.querySelectorAll('nav button')) { const on = b.dataset.tab === name; $(`tab-${b.dataset.tab}`).hidden = !on; if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
+  if (name === 'inbox') {
+    drawInbox();
+    if (G.signedIn() && !S.busy) run('', async () => { await loadInbox(); return $('notice').textContent; });
+  }
   if (name === 'ledger') { drawRows(); if (S.ledger && G.signedIn()) run('', loadRows); }
 }
 
 // ---------------------------------------------------------------- 시작
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => showTab(b.dataset.tab);
 $('login').onclick = login; $('readApply').onclick = () => fillFrom($('applyText').value);
-$('useFull').onchange = (e) => { $('fullBox').hidden = !e.target.checked; $('rrnFull').value = ''; draw(); };
+$('useFull').onchange = (e) => { $('fullBox').hidden = !e.target.checked; $('rrnFull').value = ''; S.fullKey = ''; S.fullAuto = ''; draw(); };
 $('rrnFull').oninput = () => {
-  const head = rrnHead($('rrnFull').value); const box = document.querySelector('[name=rrn]');
-  if (typedFull() && box) { box.value = head; box.oninput(); } else later();
+  const d = $('rrnFull').value.replace(/\D/g, ''); const box = document.querySelector('[name=rrn]');
+  const back = d.length === 13 ? d.slice(6) : d.slice(0, 7); // 13자리를 통째로 붙여 넣으면 앞자리는 위 칸으로
+  $('rrnFull').value = back;
+  const birth = d.length === 13 ? d.slice(0, 6) : rrnHead(S.form.rrn).slice(0, 6);
+  if (box && birth.length === 6 && back.length === 7 && /^[1-8]/.test(back) && back.slice(0, 6) !== birth) { box.value = birth + back[0]; box.oninput(); } else later();
 };
 $('certNo').oninput = later; $('draft').onclick = draftPdf; $('approve').onclick = approve; $('reset').onclick = reset;
+$('inboxReload').onclick = () => run('신청을 불러오는 중입니다.', loadInbox); $('inboxAll').onchange = drawInbox;
+$('formCreate').onclick = () => window.confirm('증명서 신청서를 만들까요?\n주소를 아는 사람은 누구나 신청할 수 있게 열립니다.') && run('신청서를 만드는 중입니다.', async () => { S.applyForm = await Inbox.findForm() || await Inbox.createForm(); drawState(); return '신청서를 만들었습니다. 주소를 복사해 홈페이지의 신청 버튼에 연결해 주세요.'; });
+$('formCopy').onclick = async () => { await navigator.clipboard.writeText(S.applyForm.url); notice('신청서 주소를 복사했습니다.'); };
 $('ledgerReload').onclick = () => run('', loadRows);
 $('ledgerLabels').onclick = () => run('', async () => { await loadRows(); openLabels(pendingLabels([...S.rows].reverse().filter((r) => ['발급', '일부 발송'].includes(r.상태) && remaining(r).includes('우편')))); });
  $('ledgerQuery').oninput = drawRows;
@@ -623,11 +772,11 @@ $('bookmarklet').href = bookmarklet(window.location.origin + window.location.pat
 $('bookmarklet').onclick = (e) => { e.preventDefault(); notice('누르지 말고 북마크 줄로 끌어다 놓아 주세요.'); };
 window.addEventListener('beforeunload', (e) => { if (S.busy || S.jobs.some((j) => !j.done)) e.preventDefault(); });
 
-syncLogin(); drawState(); drawSettings(); drawTypes(); drawFields(); draw();
-listen(fillFrom);
+syncLogin(); drawState(); drawVault(); drawSettings(); drawTypes(); drawFields(); draw();
+listen(fillFrom, receiveList);
 G.borrow(() => { // 다른 창에서 로그아웃함: 발급하던 중이 아니면 이 창의 자료도 지웁니다.
   if (!S.busy && S.jobs.every((j) => j.done)) { window.location.reload(); return; }
-  syncLogin(); drawState(); notice('다른 창에서 로그아웃했습니다. 다시 로그인해 주세요.', true);
+  Vault.lock(); S.keep = null; clearFull(); syncLogin(); drawState(); drawVault(); notice('다른 창에서 로그아웃했습니다. 다시 로그인해 주세요.', true);
 }).then((ok) => ok && !S.busy && run('', async () => {
   syncLogin(); await loadAll();
   return $('notice').textContent || '열려 있는 창의 로그인을 이어받았습니다.';
