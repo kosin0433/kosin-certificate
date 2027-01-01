@@ -652,7 +652,7 @@ function drawInbox() {
     all.length ? `신청 ${all.length}건 가운데 ${list.length}건을 보여 줍니다.` : '아직 불러온 신청이 없습니다.'].filter(Boolean).join('\n');
   const b = (t, f) => el('button', { type: 'button', textContent: t, onclick: f });
   $('inboxRows').replaceChildren(...list.map((x) => el('tr', { className: x.hide ? 'void' : '' },
-    ...[when(x.when).replace(/^(\d{4})-(\d\d)-(\d\d)/, '$1.$2.$3'), x.by ? `${x.kind} (${x.by})` : x.kind, x.a.to || x.title || '', x.a.church || '', x.a.name || '', x.a.types.join(', '), x.a.methods.join(', '),
+    ...[when(x.when).replace(/^(\d{4})-(\d\d)-(\d\d)/, '$1.$2.$3') + (x.manual ? ' 넣음' : ''), x.by ? `${x.kind} (${x.by})` : x.no ? `${x.kind} ${x.no}번` : x.kind, x.a.to || x.title || '', x.a.church || '', x.a.name || '', x.a.types.join(', '), x.a.methods.join(', '),
       x.done.length ? '발급 완료' : '새 신청'].map((v, i) => { const td = el('td', { textContent: v }); td.dataset.name = ['받은 때', '어디서', '신청인', '교회', '성명', '증명서', '받는 방법', '상태'][i]; if (i === 7 && x.done.length) { td.title = `${x.done.join(', ')}호`; td.className = 'done'; } return td; }),
     el('td', {}, b('이 신청으로 만들기', () => fillFrom(x.text, x.source)),
       ...(x.manual ? [b('고치기', () => openManual(x)), b('지우기', () => window.confirm(`${[x.a.church, x.a.name].filter(Boolean).join(' ')} 신청을 신청함에서 지울까요? 되돌릴 수 없습니다.`) && run('지우는 중입니다.', async () => { await Inbox.removeManual(x.source); drawInbox(); return '신청을 지웠습니다.'; }))] : G.signedIn() ? [b(x.hide ? '다시 보이기' : '숨기기', () => run('', async () => { await Inbox.setHidden(x.source, !x.hide); drawInbox(); }))] : [])))));
