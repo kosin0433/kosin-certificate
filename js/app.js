@@ -2,7 +2,7 @@ import { TYPES, CERTS, MAX_CAREER, fieldsFor, prepare, missing, maskRrn, rrnHead
 import { preview, makePdf, readAsset } from './render.js';
 import * as G from './google.js';
 import { Ledger, DEFAULTS, TakenError, pad, parseNumber } from './ledger.js';
-import { parseApplication, hideRrn, bookmarklet, listen } from './apply.js';
+import { parseApplication, guess, hideRrn, bookmarklet, listen } from './apply.js';
 import { parseAddressBook, search } from './address.js';
 import { METHODS, PAPER, onPaper, asPdf, blankPost, splitZip, destText, methodsOf, emailOf, postOf, remaining, sentChange, LABELS, perPage, labelPages, addressSheet } from './delivery.js';
 import * as Vault from './vault.js';
@@ -638,12 +638,12 @@ const mailRow = (r) => run('PDF를 가져오는 중입니다.', async () => {
 S.board = [];
 async function loadInbox() {
   if (!G.signedIn()) { drawInbox(); return; }
-  await loadRows(); await Inbox.loadHidden();
+  await loadRows(); await Inbox.loadHidden(); await Inbox.loadManual();
   drawInbox();
 }
 const when = (v) => (/^\d{4}-\d\d-\d\dT/.test(v) && !Number.isNaN(Date.parse(v)) ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' }).format(new Date(v)) : v);
 function drawInbox() {
-  const all = S.board.map((x) => {
+  const all = [...Inbox.manualList(), ...S.board].map((x) => {
     const done = S.rows.filter((r) => r.신청글 === x.source && !['취소', '작성중'].includes(r.상태)).map((r) => r.발급번호);
     return { ...x, a: parseApplication(x.text), done, hide: Inbox.isHidden(x.source) };
   });
@@ -652,10 +652,42 @@ function drawInbox() {
     all.length ? `신청 ${all.length}건 가운데 ${list.length}건을 보여 줍니다.` : '아직 불러온 신청이 없습니다.'].filter(Boolean).join('\n');
   const b = (t, f) => el('button', { type: 'button', textContent: t, onclick: f });
   $('inboxRows').replaceChildren(...list.map((x) => el('tr', { className: x.hide ? 'void' : '' },
-    ...[when(x.when), x.a.to || x.title || '', x.a.church || '', x.a.name || '', x.a.types.join(', '), x.a.methods.join(', '),
-      x.done.length ? '발급 완료' : '새 신청'].map((v, i) => { const td = el('td', { textContent: v }); td.dataset.name = ['받은 때', '신청인', '교회', '성명', '증명서', '받는 방법', '상태'][i]; if (i === 6 && x.done.length) { td.title = `${x.done.join(', ')}호`; td.className = 'done'; } return td; }),
+    ...[when(x.when).replace(/^(\d{4})-(\d\d)-(\d\d)/, '$1.$2.$3'), x.by ? `${x.kind} (${x.by})` : x.kind, x.a.to || x.title || '', x.a.church || '', x.a.name || '', x.a.types.join(', '), x.a.methods.join(', '),
+      x.done.length ? '발급 완료' : '새 신청'].map((v, i) => { const td = el('td', { textContent: v }); td.dataset.name = ['받은 때', '어디서', '신청인', '교회', '성명', '증명서', '받는 방법', '상태'][i]; if (i === 7 && x.done.length) { td.title = `${x.done.join(', ')}호`; td.className = 'done'; } return td; }),
     el('td', {}, b('이 신청으로 만들기', () => fillFrom(x.text, x.source)),
-      ...(G.signedIn() ? [b(x.hide ? '다시 보이기' : '숨기기', () => run('', async () => { await Inbox.setHidden(x.source, !x.hide); drawInbox(); }))] : [])))));
+      ...(x.manual ? [b('고치기', () => openManual(x)), b('지우기', () => window.confirm(`${[x.a.church, x.a.name].filter(Boolean).join(' ')} 신청을 신청함에서 지울까요? 되돌릴 수 없습니다.`) && run('지우는 중입니다.', async () => { await Inbox.removeManual(x.source); drawInbox(); return '신청을 지웠습니다.'; }))] : G.signedIn() ? [b(x.hide ? '다시 보이기' : '숨기기', () => run('', async () => { await Inbox.setHidden(x.source, !x.hide); drawInbox(); }))] : [])))));
+}
+// ---- 전화, 카톡, 메모로 받은 신청 직접 넣기. [칸, 이름, 저장할 때 쓰는 이름(신청 글을 읽는 것과 같은 이름)]
+const MANUAL = [['church', '교회', '교회명'], ['presbytery', '노회', '노회명'], ['name', '성명 (증명서에 들어갈 분)', '대표자성명'], ['role', '직위', '직위'], ['rrn', '생년월일 6자리 (뒷자리 첫 숫자까지 적어도 됩니다)', '주민등록번호'], ['purpose', '용도', '용도'],
+  ['copies', '부수', '부수'], ['to', '신청인 (다른 분이면)', '신청인'], ['tel', '연락처', '연락처'], ['email', '이메일', '이메일'], ['fax', '팩스', '팩스번호'], ['zip', '우편번호', '우편번호'], ['postAddr', '우편 주소', '우편주소'], ['memo', '메모', '메모']];
+const lineOf = (text, label) => text.split('\n').find((l) => l.startsWith(`${label} : `))?.slice(label.length + 3) || '';
+function drawManual(a) {
+  const checks = (title, name, list, on) => el('fieldset', { className: 'wide' }, el('legend', { textContent: title }), el('div', { className: 'chips' }, ...list.map((v) => el('label', { className: 'check' }, el('input', { type: 'checkbox', name, value: v, checked: on.includes(v) }), v))));
+  $('manualFields').replaceChildren(checks('증명서', 'm-types', TYPES, a.types || []), ...MANUAL.slice(0, 7).map(([k, t]) => el('label', {}, t, el('input', { name: `m-${k}`, value: a[k] || '', autocomplete: 'off' }))),
+    checks('받는 방법', 'm-methods', METHODS, a.methods || []), ...MANUAL.slice(7).map(([k, t]) => el('label', { className: /Addr|memo/.test(k) ? 'wide' : '' }, t, el('input', { name: `m-${k}`, value: a[k] || '', autocomplete: 'off' }))));
+}
+function openManual(x) {
+  if (!G.signedIn()) { notice('먼저 구글 로그인을 해 주세요. 직접 넣은 신청은 구글 드라이브에 저장됩니다.', true); return; }
+  S.manual = x || null;
+  $('manualTitle').textContent = x ? '신청 고치기' : '신청 직접 넣기'; $('manualSave').textContent = x ? '저장' : '신청함에 넣기';
+  $('manualHow').value = x?.kind || '전화'; $('manualBy').value = x?.by || ''; $('manualRaw').value = ''; $('manualError').textContent = '';
+  const a = x ? parseApplication(x.text) : { copies: '1' };
+  drawManual(x ? { ...Object.fromEntries(MANUAL.map(([k, , label]) => [k, lineOf(x.text, label)])), types: a.types, methods: lineOf(x.text, '수신방법') ? a.methods : [] } : a);
+  $('manualDialog').showModal();
+}
+async function saveManual() {
+  const val = (k) => hideRrn(document.querySelector(`[name=m-${k}]`).value).replace(/\s+/g, ' ').trim();
+  const on = (k) => [...document.querySelectorAll(`[name=m-${k}]:checked`)].map((e) => e.value);
+  $('manualError').textContent = '';
+  if (!val('church') && !val('name')) { $('manualError').textContent = '교회나 성명을 적어 주세요.'; return; }
+  const row = ([k, , label]) => (val(k) ? `${label} : ${val(k)}` : '');
+  const text = [on('types').length ? `신청증명서 : ${on('types').join(', ')}` : '', on('methods').length ? `수신방법 : ${on('methods').join(', ')}` : '', ...MANUAL.map(row)].filter(Boolean).join('\n');
+  const old = S.manual;
+  $('manualSave').disabled = true;
+  try {
+    await Inbox.saveManual({ manual: true, kind: $('manualHow').value, by: $('manualBy').value.trim(), when: old?.when || new Date().toISOString(), source: old?.source || `직접:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, text });
+    $('manualDialog').close(); drawInbox(); notice(old ? '신청을 고쳤습니다.' : '신청함에 넣었습니다.');
+  } catch (e) { $('manualError').textContent = `저장하지 못했습니다. ${e.message}`; } finally { $('manualSave').disabled = false; }
 }
 /** 게시판 글은 한 쪽씩 나누어 옵니다. */
 function receiveList(items, { failed, start, more }) {
@@ -749,6 +781,7 @@ $('rrnFull').oninput = () => {
   if (box && birth.length === 6 && back.length === 7 && /^[1-8]/.test(back) && back.slice(0, 6) !== birth) { box.value = birth + back[0]; box.oninput(); } else later();
 };
 $('certNo').oninput = later; $('draft').onclick = draftPdf; $('approve').onclick = approve; $('reset').onclick = reset;
+$('manualAdd').onclick = () => openManual(); $('manualSave').onclick = saveManual; $('manualRead').onclick = () => drawManual(guess($('manualRaw').value));
 $('inboxReload').onclick = () => run('신청을 불러오는 중입니다.', loadInbox); $('inboxAll').onchange = drawInbox;
 $('ledgerReload').onclick = () => run('', loadRows);
 $('ledgerLabels').onclick = () => run('', async () => { await loadRows(); openLabels(pendingLabels([...S.rows].reverse().filter((r) => ['발급', '일부 발송'].includes(r.상태) && remaining(r).includes('우편')))); });

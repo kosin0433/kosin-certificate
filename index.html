@@ -58,9 +58,9 @@
 </main>
 
 <main id="tab-inbox" hidden>
-  <div class="actions"><button type="button" id="inboxReload">새로 불러오기</button><label class="check"><input type="checkbox" id="inboxAll"> 숨긴 신청도 보기</label></div>
+  <div class="actions"><button type="button" id="manualAdd" class="primary">신청 직접 넣기</button><button type="button" id="inboxReload">새로 불러오기</button><label class="check"><input type="checkbox" id="inboxAll"> 숨긴 신청도 보기</label></div>
   <p id="inboxHint" class="hint"></p>
-  <div class="scroll fit"><table><thead><tr><th>받은 때</th><th>신청인</th><th>교회</th><th>성명</th><th>증명서</th><th>받는 방법</th><th>상태</th><th></th></tr></thead><tbody id="inboxRows"></tbody></table></div>
+  <div class="scroll fit"><table><thead><tr><th>받은 때</th><th>어디서</th><th>신청인</th><th>교회</th><th>성명</th><th>증명서</th><th>받는 방법</th><th>상태</th><th></th></tr></thead><tbody id="inboxRows"></tbody></table></div>
 </main>
 
 <main id="tab-ledger" hidden>
@@ -97,6 +97,18 @@
     <p class="hint">칸 번호는 왼쪽 위가 1번이고 오른쪽으로 갑니다. 쓰던 라벨 용지를 이어 쓸 때 바꾸세요. 인쇄 배율은 100%로 두세요.</p>
     <p id="labelError" class="warn" role="alert"></p>
     <div class="actions"><button type="button" id="labelPrint" class="primary">라벨 인쇄하기</button><button type="button" id="labelExcel">엑셀로 받기</button><button type="button" id="labelCopy">주소 복사</button><button value="cancel">닫기</button></div>
+  </form>
+</dialog>
+<dialog id="manualDialog">
+  <form method="dialog">
+    <h2 id="manualTitle">신청 직접 넣기</h2>
+    <div class="grid"><label>어떻게 받았나요 <select id="manualHow"><option>전화</option><option>카톡</option><option>메모</option><option>기타</option></select></label>
+    <label>받은 사람 <input id="manualBy" autocomplete="off" placeholder="담당자"></label></div>
+    <label>카톡이나 메모 글 (있으면 붙여 넣으세요) <textarea id="manualRaw" rows="3"></textarea></label>
+    <div class="actions"><button type="button" id="manualRead">글에서 칸 채우기</button></div>
+    <div id="manualFields" class="grid"></div>
+    <p id="manualError" class="warn" role="alert"></p>
+    <div class="actions"><button type="button" id="manualSave" class="primary">신청함에 넣기</button><button value="cancel">닫기</button></div>
   </form>
 </dialog>
 <dialog id="mailDialog">
