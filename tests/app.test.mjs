@@ -459,6 +459,7 @@ test('로그인 없이 8종 초안 만들기', async () => {
   await page.setInputFiles('#fields input[type=file]', { name: 'c.png', mimeType: 'image/png', buffer: seal }); await page.waitForTimeout(400);
   for (const t of ['소속', '재직', '대표자', '직인', '경력', '안수', '사례비', '사실']) {
     await page.click(`#previewTabs >> text="${t}"`); await page.waitForSelector(`svg[aria-label^="${t}"]`);
+    await page.waitForSelector('#sheet image.multiply', { state: 'attached' });
     const at = await page.evaluate(() => { const im = [...document.querySelectorAll('#sheet image.multiply')].pop(); const n = (e, k) => Number(e.getAttribute(k)); return { top: n(im, 'y'), end: n(im, 'y') + n(im, 'height'), frame: Math.max(...[...document.querySelectorAll('#sheet line')].map((l) => n(l, 'y2'))) }; });
     assert.ok(at.top >= 678 && at.end < at.frame && at.frame < 780, `${t} 직인은 레터지의 흰 띠와 테두리 안에 ${JSON.stringify(at)}`);
     if (OUT && t === '경력') await page.screenshot({ path: `${OUT}/make.png`, fullPage: true });
