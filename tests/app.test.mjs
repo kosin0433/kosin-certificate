@@ -25,12 +25,12 @@ async function open({ google = true } = {}) {
   const page = await ctx.newPage(); const errors = [];
   page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error' && /Content Security|Uncaught/.test(m.text())) errors.push(m.text()); });
   page.on('dialog', (d) => d.accept());
-  await page.goto(base); await page.waitForSelector('#sheet svg');
+  await page.goto(base); await page.waitForSelector('#sheet svg', { state: 'attached' });
   return { ctx, g, page, errors };
 }
 const idle = (page, re) => page.waitForFunction((s) => document.body.style.cursor === '' && new RegExp(s).test(document.getElementById('notice').textContent), re.source);
 async function setup(page) {
-  await page.click('#login'); await page.waitForSelector('#ledgerCreate:visible');
+  await page.click('#gateLogin'); await page.waitForSelector('#ledgerCreate:visible');
   await page.click('#ledgerCreate'); await idle(page, /만들었습니다/);
   await page.fill('[name="set-총회장"]', '아무개');
   await page.setInputFiles('#fileLetterhead', { name: 'l.png', mimeType: 'image/png', buffer: await png(page, '#def') }); await idle(page, /드라이브에/);
@@ -128,7 +128,7 @@ test('고쳐서 다시 발급할 때 원래 번호와 새 번호를 고르고, �
   await page.click('#approve'); await idle(page, /1건을 발급/); assert.deepEqual(col(0), [`${y}-0001`, `${y}-0001`]); assert.deepEqual(col(11), ['다시 발급함', '발급']); assert.deepEqual(col(7), ['잘못 적음', '은행']);
   assert.match(col(17)[0], new RegExp(`^\\d{4}-\\d\\d-\\d\\d에 ${y}-0001호로 다시 발급 / 직위`)); assert.match(col(17)[1], new RegExp(`^${y}-0001호를 다시 발급 / `)); assert.equal(g.files.filter((f) => f.name.startsWith('(옛것)')).length, 1);
   // 발급대장에서, 새 번호로
-  await page.click('#finish'); await idle(page, /발급을 마쳤습니다/); await page.reload(); await page.click('#login'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor);
+  await page.click('#finish'); await idle(page, /발급을 마쳤습니다/); await page.reload(); await page.click('#gateLogin'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor);
   await page.click('[data-tab=ledger]'); await page.waitForFunction(() => document.querySelectorAll('#ledgerRows tr').length === 2 && !document.body.style.cursor); assert.equal(await page.locator('#ledgerRows >> text="다시 발급"').count(), 1); if (OUT) await page.screenshot({ path: `${OUT}/again-ledger.png` });
   await page.click('#ledgerRows >> text="다시 발급"'); await idle(page, /0001호의 내용을 불러왔습니다/); for (const [k, v] of Object.entries({ purpose: '은행', churchAddr: '가나시 시험로 1', rrn: '8001011', churchPrint: '대한예수교장로회 시험교회', email: 'hong@example.com' })) assert.equal(await page.inputValue(`[name=${k}]`), v, k);
   await page.check('[name=again][value=new]'); assert.equal(await page.inputValue('#certNo'), `${y}-0002`); await page.click('#approve'); await idle(page, /1건을 발급/); assert.deepEqual(col(0), [`${y}-0001`, `${y}-0001`, `${y}-0002`]); assert.deepEqual(col(11), ['다시 발급함', '다시 발급함', '발급']);
@@ -264,7 +264,7 @@ test('전에 찍은 교회 이름을 기본값으로 넣고, 고칠 수 있으�
   const add = (n, church, pres, note, state = '발급') => { const r = Array(19).fill(''); Object.assign(r, { 0: `2027-${n}`, 3: church, 4: pres, 5: '아무개', 11: state, 17: note, 18: `u${n}` }); g.ledger.push(r); };
   add('0001', '시험교회', '가나노회', '찍은 이름: 대한예수교장로회 시험교회'); add('0002', '시험교회', '가나노회', '직위: 담임목사 / 찍은 이름: 대한예수교장로회(고신) 시험교회'); add('0003', '시험교회', '가나노회', '찍은 이름: 취소한교회', '취소');
   add('0004', '새이름예배당', '가나노회', '찍은 이름: 새이름예배당 / 주소록 이름: 둘교회'); add('0005', '민교회', '가나노회', '찍은 이름: 민교회'); add('0006', '모름교회', '가나노회', '직위: 담임목사');
-  await page.reload(); await page.click('#login'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor); await page.click('[data-tab=make]');
+  await page.reload(); await page.click('#gateLogin'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor); await page.click('[data-tab=make]');
   const is = async (church, pres, want, hint) => { await page.fill('[name=presbytery]', pres); await page.fill('[name=church]', church); await page.waitForFunction(([w, h]) => document.querySelector('[name=churchPrint]').value === w && new RegExp(h).test(document.getElementById('printHint').textContent), [want, hint], { timeout: 5000 }).catch(async () => assert.fail(`${church} ${pres}: ${await page.inputValue('[name=churchPrint]')} / ${await page.textContent('#printHint')}`)); };
   await is('시험', '가나', '대한예수교장로회(고신) 시험교회', '2027-0002호'); assert.ok(await page.isChecked('#denom')); if (OUT) await page.screenshot({ path: `${OUT}/print.png` }); // 가장 새 기록, 취소한 것은 빼고
   await page.uncheck('#denom'); assert.equal(await page.inputValue('[name=churchPrint]'), '시험교회'); await page.check('#denom'); assert.equal(await page.inputValue('[name=churchPrint]'), '대한예수교장로회(고신) 시험교회');
@@ -302,16 +302,17 @@ test('로그인된 창이 있으면 북마크로 연 새 창도 바로 이어서
   const url = `http://127.0.0.1:${server.address().port}/README.md`;
   await ctx.route(url, (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: `<div class="xe_content">${APPLY.replaceAll('\n', '<br>')}</div>` }));
   const code = decodeURIComponent((await page.getAttribute('#bookmarklet', 'href')).slice(11));
-  const press = async () => { const board = await ctx.newPage(); await board.goto(url); const [app] = await Promise.all([ctx.waitForEvent('page'), board.evaluate((c) => { (0, eval)(c); }, code)]); await app.waitForFunction(() => document.querySelector('[name=church]')?.value === '시험교회'); return app; };
-  const before = await press(); await before.waitForTimeout(900);
-  assert.equal(await before.textContent('#login'), '구글 로그인'); await before.close(); // 로그인된 창이 없으면 그대로
+  const press = async () => { const board = await ctx.newPage(); await board.goto(url); const [app] = await Promise.all([ctx.waitForEvent('page'), board.evaluate((c) => { (0, eval)(c); }, code)]); return app; }; const filled = (app) => app.waitForFunction(() => document.querySelector('[name=church]')?.value === '시험교회');
+  const before = await press(); await before.waitForFunction(() => /로그인하면 칸에 채웁니다/.test(document.getElementById('notice').textContent)); await before.waitForTimeout(900);
+  for (const q of ['header', 'main >> nth=0', '#sheet']) assert.ok(await before.isHidden(q), q); assert.equal(await before.inputValue('[name=church]'), ''); if (OUT) { await before.screenshot({ path: `${OUT}/gate.png` }); await before.setViewportSize({ width: 375, height: 640 }); await before.screenshot({ path: `${OUT}/gate-375.png` }); await before.setViewportSize({ width: 1280, height: 900 }); }
+  await before.click('#gateLogin'); await filled(before); assert.ok(await before.isHidden('#gate')); assert.ok(await before.isVisible('#sheet svg')); await before.close(); // 로그인된 창이 없으면 로그인한 뒤에 채움
   await setup(page);
-  const app = await press(); await app.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && /^\d{4}-0001$/.test(document.getElementById('certNo').value));
+  const app = await press(); await filled(app); await app.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && /^\d{4}-0001$/.test(document.getElementById('certNo').value));
   assert.equal(await app.inputValue('[name=church]'), '시험교회'); await app.waitForSelector('.hit'); assert.match(await app.textContent('#notice'), /칸을 채웠습니다/);
   assert.equal(await app.evaluate(() => window.__scopes), undefined); // 로그인 창을 다시 띄우지 않음
   assert.deepEqual(await app.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
   await page.click('#login'); await app.waitForFunction(() => document.getElementById('login')?.textContent === '구글 로그인' && document.querySelector('[name=church]')?.value === '');
-  await page.waitForTimeout(900); assert.equal(await page.textContent('#login'), '구글 로그인');
+  await page.waitForTimeout(900); for (const p of [page, app]) { assert.ok(await p.isVisible('#gateLogin')); assert.ok(await p.isHidden('header')); }
   assert.deepEqual(errors, []); await ctx.close();
 });
 
@@ -369,7 +370,7 @@ test('전에 발급한 분은 발급대장의 가린 번호가 채워지고, 다
   const add = (n, church, pres, name, rrn, state = '발급') => { const r = Array(19).fill(''); Object.assign(r, { 0: `2027-${n}`, 3: church, 4: pres, 5: name, 6: rrn, 11: state, 18: `u${n}` }); g.ledger.push(r); };
   add('0001', '시험교회', '가나노회', '홍길동', '800101-1******'); add('0002', '시험교회', '가나노회', '홍길동', '800101-2******'); add('0003', '시험교회', '가나노회', '홍길동', '900909-1******', '취소');
   add('0004', '둘교회', '가나노회', '김둘', '700101-1******'); add('0005', '둘교회', '가나노회', '김둘', '750505-1******');
-  await page.reload(); await page.click('#login'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor);
+  await page.reload(); await page.click('#gateLogin'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor);
   await page.click('[data-tab=make]');
   const has = (v, hint) => page.waitForFunction(([x, h]) => document.querySelector('[name=rrn]').value === x && new RegExp(h).test(document.getElementById('rrnHint').textContent), [v, hint]);
   const put = async (o) => { for (const [k, v] of Object.entries(o)) await page.fill(`[name=${k}]`, v); await page.press('[name=name]', 'Tab'); };
@@ -406,15 +407,19 @@ test('전체 번호는 암호화한 보관함에만 저장하고, 뒷자리를 �
   const vault = g.files.filter((f) => f.appProperties?.kosinCert === 'vault'); assert.equal(vault.length, 1);
   assert.doesNotMatch(vault[0].data.toString(), /1234567|1111111|이둘|시험/); assert.doesNotMatch(JSON.stringify(g.ledger), /1234567|1111111/);
   assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
-  // 새로 연 창: 비밀번호를 넣어야 불러옴
-  await page.reload(); await page.click('#login'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor);
+  // 새로 연 창: 로그인만 하면 저절로 열림. 브라우저에는 꺼낼 수 없는 열쇠만 있음
+  const again = async () => { await page.reload(); await page.click('#gateLogin'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor); await page.click('[data-tab=settings]'); return page.textContent('#stateVault'); };
+  const kept = () => page.evaluate(() => new Promise((ok) => { const o = indexedDB.open('kosin-cert', 1); o.onsuccess = () => { const r = o.result.transaction('key').objectStore('key').getAll(); r.onsuccess = () => { o.result.close(); ok(r.result.map((x) => [Object.keys(x).sort().join(), x.key.extractable])); }; }; }));
+  assert.match(await again(), /열려 있습니다. 5명/); assert.deepEqual(await kept(), [['key,salt', false]]); if (OUT) await page.locator('#vaultPanel').screenshot({ path: `${OUT}/vault-open.png` });
+  const real = vault[0].data; vault[0].data = Buffer.from(JSON.stringify({ ...JSON.parse(real), salt: 'AAAA' })); assert.match(await again(), /잠겨 있습니다/); vault[0].data = real; // 다른 보관함이면 기억한 열쇠를 쓰지 않음
+  assert.match(await again(), /열려 있습니다/); await page.click('#vaultPanel button >> text=잠그기'); await idle(page, /잠갔습니다/); assert.deepEqual(await kept(), []); assert.match(await again(), /잠겨 있습니다/); // 잠그면 다시 비밀번호를 물음
   // 생년월일이 없는 신청: 보관함이 잠겨 있으면 그 자리에서 열어 예전 대장에서 채움
   const level = (id) => page.evaluate((x) => { const i = document.getElementById(x); const [a, b] = [i, i.closest('.unlock').querySelector('button')].map((e) => e.getBoundingClientRect()); return Math.abs(a.top - b.top) < 1 && Math.abs(a.bottom - b.bottom) < 1 && b.left > a.right; }, id);
   await page.click('[data-tab=settings]'); assert.ok(await level('vaultPw2')); // 비밀번호 칸과 「열기」가 나란함
   await page.click('[data-tab=make]'); await page.fill('#applyText', '교회명 : 시험교회\n노회명 : 가나노회\n대표자성명 : 김옛 목사\n신청증명서 : 소속'); await page.click('#readApply'); await page.waitForSelector('#vaultPw3'); assert.ok(await level('vaultPw3'));
   assert.match(await page.textContent('#rrnHint'), /생년월일이 없고.*보관함을 열면/); await page.fill('#vaultPw3', pw); await page.press('#vaultPw3', 'Enter');
   await page.waitForFunction(() => document.querySelector('[name=rrn]').value === '7001011' && /보관함\(시험\) 기록/.test(document.getElementById('rrnHint').textContent));
-  await page.click('[data-tab=settings]'); await page.click('#vaultPanel >> text=잠그기');
+  await page.click('[data-tab=settings]'); await page.click('#vaultPanel button >> text=잠그기'); await idle(page, /잠갔습니다/);
   await fill(page); await page.check('#useFull'); assert.ok(await level('vaultPw')); await page.fill('#vaultPw', 'wrong-pass'); await page.press('#vaultPw', 'Enter'); await idle(page, /맞지 않습니다/);
   await page.fill('#vaultPw', pw); await page.press('#vaultPw', 'Enter');
   const back = (v) => page.waitForFunction((x) => document.getElementById('rrnFull').value === x, v);
@@ -429,7 +434,7 @@ test('전체 번호는 암호화한 보관함에만 저장하고, 뒷자리를 �
 });
 
 test('게시판은 지금 쪽만 하나씩 읽고, 받는 방법을 구분하며, 신청함에 좌우 스크롤이 없음', async () => {
-  const { ctx, page, errors } = await open();
+  const { ctx, page, errors } = await open(); await page.click('#gateLogin'); await page.waitForSelector('#gate', { state: 'hidden' });
   const root = `http://127.0.0.1:${server.address().port}/board_TEST`; const how = ['PDF파일(사본)', 'PDF파일(이메일)(사본)', 'PDF파일(게시판댓글)(사본)', '우편(원본), PDF파일(이메일)(사본)']; const asked = []; let now = 0; let most = 0; await quick(ctx);
   const row = (n) => `<tr><td>${n + 20000}</td><td class="title"><a href="/board_TEST/${n}?page=9">신청 ${n}</a></td><td class="time" title="${n % 2 ? '09:05' : ''}">2027.01.01</td></tr>`;
   await ctx.route(`${root}**`, (r) => {
@@ -495,8 +500,8 @@ test('읽기가 멈추면 알려 주고, 취소한 뒤 남은 글부터 이어�
 });
 
 test('전화, 카톡, 메모 신청을 직접 넣고, 고치고, 발급하면 발급 완료가 됨', async () => {
-  const { ctx, g, page, errors } = await open(); await page.click('[data-tab=inbox]'); await page.click('#manualAdd'); await idle(page, /먼저 구글 로그인/);
-  await page.click('[data-tab=settings]'); await setup(page); await page.click('[data-tab=inbox]'); await page.waitForFunction(() => !document.body.style.cursor);
+  const { ctx, g, page, errors } = await open(); assert.ok(await page.isHidden('[data-tab=inbox]'));
+  await setup(page); await page.click('[data-tab=inbox]'); await page.waitForFunction(() => !document.body.style.cursor);
   const put = async (o) => { for (const [k, v] of Object.entries(o)) await page.fill(`[name=m-${k}]`, v); }; const rows = () => page.locator('#inboxRows tr').allTextContents();
   await page.click('#manualAdd'); await page.click('#manualSave'); assert.match(await page.textContent('#manualError'), /교회나 성명/);
   await put({ church: '시험교회', name: '김전화', rrn: '800101-1234567' }); await page.check('[name=m-types][value=재직]'); await page.check('[name=m-methods][value=우편]'); await page.click('#manualSave'); await idle(page, /신청함에 넣었습니다/);
@@ -512,7 +517,7 @@ test('전화, 카톡, 메모 신청을 직접 넣고, 고치고, 발급하면 �
   await page.click('#inboxRows >> text=고치기 >> nth=0'); assert.equal(await page.inputValue('[name=m-memo]'), '급함'); await put({ church: '시험제일교회' }); await page.click('#manualSave'); await idle(page, /고쳤습니다/); assert.match((await rows())[0], /시험제일교회/);
   await page.click('#inboxRows >> text=고치기 >> nth=0'); await put({ church: '시험교회' }); await page.click('#manualSave'); await page.waitForFunction(() => !document.getElementById('manualDialog').open);
   // 새로 연 창에도 남아 있음
-  await page.reload(); await page.click('#login'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor);
+  await page.reload(); await page.click('#gateLogin'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor);
   await page.click('[data-tab=inbox]'); await page.waitForFunction(() => document.querySelectorAll('#inboxRows tr').length === 2);
   await page.click('#inboxRows >> text=이 신청으로 만들기 >> nth=0'); await page.click('.hit >> nth=0');
   for (const [k, v] of Object.entries({ name: '홍길동', purpose: '은행', copies: '2', email: 'hong@example.com', rrn: '8001011' })) assert.equal(await page.inputValue(`[name=${k}]`), v, k);
@@ -565,7 +570,7 @@ test('로그인 없이 8종 초안 만들기', async () => {
 });
 
 test('북마클릿은 등록된 홈페이지에서 온 내용만 받음', async () => {
-  const { ctx, page } = await open();
+  const { ctx, page } = await open(); await setup(page);
   const href = await page.getAttribute('#bookmarklet', 'href');
   const port = server.address().port;
   await ctx.route('http://evil.test/*', (r) => r.fulfill({ contentType: 'text/html', body: '<p>x</p>' }));
@@ -592,7 +597,7 @@ test('기울어진 총회장 직인을 재서 바로 세우고, 늘 원본에서
   await page.click('#sealTurn'); await page.waitForSelector('#turnDialog[open]'); const deg = Number(await page.inputValue('#turnDeg')); if (OUT) { console.log('각도', deg); await page.screenshot({ path: `${OUT}/turn.png` }); }
   assert.ok(Math.abs(deg - 2.6) < 0.4, `각도 ${deg}`); await page.click('#turnSave'); await idle(page, /바로잡은 직인을 저장/);
   assert.ok(Math.abs(await tilt(file('seal').data)) < 0.4); assert.ok(file('sealRaw').data.equals(tilted)); if (OUT) await writeFile(`${OUT}/turned.png`, file('seal').data);
-  await page.reload(); await page.click('#login'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor); // 새 창에서도 원본을 찾아 다시 고칠 수 있음
+  await page.reload(); await page.click('#gateLogin'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor); // 새 창에서도 원본을 찾아 다시 고칠 수 있음
   await page.click('[data-tab=settings]'); await page.click('#sealTurn'); await page.waitForSelector('#turnDialog[open]'); assert.equal(Number(await page.inputValue('#turnDeg')), deg);
   await page.click('#turnMore'); assert.match(await page.textContent('#turnText'), /오른쪽으로/); await page.click('#turnZero'); await page.click('#turnSave'); await idle(page, /저장했습니다/); assert.ok(file('seal').data.equals(tilted));
   assert.deepEqual(errors, []); await ctx.close();
@@ -668,7 +673,7 @@ test('기부금영수증용 소속증명서는 법인설립허가증을 메일�
   await issue('기부금영수증'); assert.ok(await page.isChecked('#mailPermit')); assert.match(await page.textContent('#mailFiles'), /법인설립허가증/); if (OUT) await page.screenshot({ path: `${OUT}/permit-mail.png` });
   await page.click('#mailSend'); await idle(page, /보냈습니다/); assert.ok(has(0)); assert.ok(body(0).includes(Buffer.from('%PDF-1.4 new').toString('base64'))); assert.equal(body(0).match(/Content-Disposition: attachment/g).length, 2); assert.match(g.ledger.at(-1).join('|'), /법인설립허가증 함께/); assert.equal(g.ledger.at(-1)[11], '발송');
   // 다른 용도에서는 꺼져 있고, 고르면 들어감. 해가 지난 허가증이면 알려 줌
-  kept[0].modifiedTime = '2020-03-02T01:00:00.000Z'; await page.reload(); await page.waitForSelector('#sheet svg'); await page.click('#login'); await idle(page, /^$/); await page.waitForFunction(() => /새 허가증인지/.test(document.getElementById('statePermit').textContent));
+  kept[0].modifiedTime = '2020-03-02T01:00:00.000Z'; await page.reload(); await page.waitForSelector('#sheet svg', { state: 'attached' }); await page.click('#gateLogin'); await idle(page, /^$/); await page.waitForFunction(() => /새 허가증인지/.test(document.getElementById('statePermit').textContent));
   await issue('은행 제출'); assert.ok(!(await page.isChecked('#mailPermit'))); assert.match(await page.textContent('#mailPermitNote'), /2020\.03\.02에 올린 .*새 허가증인지/); await page.click('#mailSend'); await idle(page, /보냈습니다/); assert.ok(!has(1));
   await page.click('text=이메일 보내기'); await page.click('#mailPermit'); g.files = g.files.filter((f) => f.id !== kept[0].id); await page.click('#mailSend'); await page.waitForFunction(() => /가져오지 못해 메일을 보내지 않았/.test(document.getElementById('mailError').textContent)); assert.equal(g.mails.length, 2); // 못 붙이면 보내지 않음
   await page.click('#mailDialog button[value=cancel]'); await page.click('[data-tab=settings]'); if (OUT) await page.screenshot({ path: `${OUT}/permit-set.png` });

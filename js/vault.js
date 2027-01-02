@@ -1,5 +1,6 @@
 // 전체 주민등록번호 보관함. 로그인한 계정의 드라이브에 암호화한 파일 하나로만 둡니다.
 // 비밀번호와 풀린 내용은 이 창의 메모리에만 있고, 비밀번호를 잊으면 아무도 열 수 없습니다.
+// 한 번 열면 이 브라우저(IndexedDB)가 꺼내 볼 수 없는 열쇠를 기억해 다음부터 저절로 엽니다. 번호와 비밀번호는 기억하지 않습니다.
 import * as G from './google.js';
 import { churchKey, presbyteryKey } from './seals.js';
 
@@ -32,7 +33,21 @@ const derive = async (password, salt, rounds) => crypto.subtle.deriveKey({ name:
 const decrypt = async (b, k) => JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(b.iv) }, k, unb64(b.data))));
 const fetchBox = async () => { file = await G.findByRole(ROLE); return file ? JSON.parse(await (await G.download(file.id)).text()) : null; };
 
-export async function load() { box = await fetchBox(); }
+// ---- 이 컴퓨터의 이 브라우저에만 기억하는 열쇠 (extractable: false). 못 써도 비밀번호로 열면 되므로 오류는 넘깁니다.
+const mem = (mode, fn) => new Promise((ok, no) => {
+  const o = indexedDB.open('kosin-cert', 1); o.onupgradeneeded = () => o.result.createObjectStore('key'); o.onerror = () => no(o.error); o.onblocked = no;
+  o.onsuccess = () => { const t = o.result.transaction('key', mode); const r = fn(t.objectStore('key')); t.oncomplete = () => { o.result.close(); ok(r.result); }; t.onabort = () => { o.result.close(); no(t.error); }; };
+});
+const remember = () => mem('readwrite', (s) => s.put({ salt: box.salt, key }, 'vault')).catch(() => {});
+/** 이 컴퓨터에서 저절로 열리지 않게 하고 잠급니다. */
+export async function forget() { lock(); await mem('readwrite', (s) => s.delete('vault')); }
+
+/** 보관함을 찾고, 이 컴퓨터가 열쇠를 기억하면 바로 엽니다. */
+export async function load() {
+  lock(); box = await fetchBox(); if (!box) return;
+  const kept = await mem('readonly', (s) => s.get('vault')).catch(() => null); if (kept?.salt !== box.salt) return;
+  try { people = await decrypt(box, kept.key); key = kept.key; } catch { lock(); }
+}
 
 async function store(next) {
   const iv = crypto.getRandomValues(new Uint8Array(12)); // 저장할 때마다 새로 만듦
@@ -47,6 +62,7 @@ export async function create(password) {
   const head = { kind: 'kosin-vault', v: 1, rounds: ROUNDS, salt: b64(salt) };
   key = await derive(password, salt, ROUNDS); box = head;
   try { await store([]); } catch (e) { key = null; box = null; throw e; }
+  await remember();
 }
 export async function unlock(password) {
   const b = await fetchBox();
@@ -54,7 +70,7 @@ export async function unlock(password) {
   const k = await derive(password, unb64(b.salt), b.rounds);
   let got;
   try { got = await decrypt(b, k); } catch { throw new Error('비밀번호가 맞지 않습니다.'); }
-  box = b; key = k; people = got;
+  box = b; key = k; people = got; await remember();
 }
 /** 다른 창에서 그 사이 저장했을 수 있으므로 드라이브의 것을 다시 읽어 고칩니다. */
 async function change(fn) {
