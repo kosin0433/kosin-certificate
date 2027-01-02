@@ -448,7 +448,7 @@ test('로그인 없이 8종 초안 만들기', async () => {
   await page.click('[data-tab=settings]'); await page.fill('[name="set-총회장"]', '아무개'); await page.click('#saveSettings');
   const seal = await png(page, '#c33');
   const lh = process.env.CERT_LETTERHEAD || { name: 'l.png', mimeType: 'image/png', buffer: await png(page, '#def') };
-  await page.setInputFiles('#fileLetterhead', lh); await page.setInputFiles('#fileSeal', process.env.CERT_SEAL || { name: 's.png', mimeType: 'image/png', buffer: seal }); await idle(page, /창을 닫을/);
+  await page.setInputFiles('#fileLetterhead', lh); await page.waitForFunction(() => /들어/.test(document.getElementById('stateLetterhead').textContent) && !document.body.style.cursor); await page.setInputFiles('#fileSeal', process.env.CERT_SEAL || { name: 's.png', mimeType: 'image/png', buffer: seal }); await idle(page, /창을 닫을/);
   await page.click('[data-tab=make]');
   for (const t of ['재직', '대표자', '직인', '경력', '안수', '사례비', '사실']) await page.click(`#types >> text="${t}"`);
   const v = { church: '시험', churchAddr: '가나시 시험구 시험로 1 (시험동)', name: '홍길동', addr: '가나시 사택로 2, 101동 202호', rrn: '8001011', presbytery: '가나', ordDate: '2001년 4월 10일', ordPresbytery: '가나', payYear: '2026', payAmount: '30,000,000', fact: '위 사람은 2010년부터 2020년까지 시험교회에서 시무하였으며, 교회 건축 위원회 위원으로 봉사하였습니다.' };
