@@ -546,6 +546,11 @@ test('A4 용지에 찍어 스캔한 직인을 찾아 잘라내고 실제 크기�
   await check('f.jpg', 'image/jpeg', { type: 'image/jpeg', red: true }, '#fileChurchSeal'); assert.match(await page.textContent('#turnTitle'), /시험교회 직인/); await page.click('#turnSave'); await idle(page, /이 교회에는 이 직인이/);
   const size = (name) => page.evaluate(async (role) => { const im = [...document.querySelectorAll('svg image.multiply')]; return im.map((e) => Number(e.getAttribute('width')) / 72 * 25.4); }, name);
   await page.waitForFunction(() => document.querySelectorAll('svg image.multiply').length >= 2); for (const w of await size()) assert.ok(Math.abs(w - 31.2) < 0.8, `찍는 크기 ${w}`); // 24mm + 기운 몫 + 여백 3mm씩
+  const level = (sel) => page.$$eval(sel, (l) => l.map((e) => Math.round(e.closest('label').getBoundingClientRect().top)));
+  const ways = await level('#delivery [name=method]'); assert.ok(ways.length === 4 && new Set(ways).size === 1, `받는 방법은 한 줄에 나란히 ${ways}`);
+  if (OUT) await (await page.$('#delivery')).screenshot({ path: `${OUT}/ways.png` });
+  await page.click('[data-tab=inbox]'); await page.click('#manualAdd'); await page.waitForSelector('#manualDialog[open]'); const m = await level('#manualDialog [name=m-methods]'); assert.ok(m.length === 4 && new Set(m).size === 1, `직접 넣기의 받는 방법 ${m}`);
+  if (OUT) await page.screenshot({ path: `${OUT}/ways2.png` }); await page.click('#manualDialog button[value=cancel]'); await page.click('[data-tab=make]');
   for (const [width, height] of [[1280, 900], [1600, 700], [600, 900]]) { // 미리보기는 늘 A4 비율의 용지 한 장
     await page.setViewportSize({ width, height }); const r = await page.evaluate(() => { const b = document.querySelector('#sheet svg').getBoundingClientRect(); return [b.height / b.width, document.documentElement.scrollWidth <= window.innerWidth]; });
     assert.ok(Math.abs(r[0] - 297 / 210) < 0.01 && r[1], `${width}x${height} ${r}`);
