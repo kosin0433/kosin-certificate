@@ -661,6 +661,21 @@ function drawAgain() {
   $('againTitle').textContent = `${a.row.발급번호}호를 다시 발급합니다. 어떤 번호로 할까요?`;
   $('againPick').replaceChildren(pick(true, `원래 번호 그대로 (${a.row.발급번호}호)`), pick(false, `새 번호로 (${S.auto || '다음 번호'}호)`));
 }
+/** 이미 발급한 것을 다시 낼 때, 원래 것을 그대로 낼지 고쳐서 발급할지 먼저 묻습니다. fresh: 신청함에서 열었을 때 새 증명서를 만드는 일 */
+function askAgain(rows, fresh = null) {
+  const go = (f) => () => { $('doneDialog').close(); f(); }; const b = (t, f, c = '') => el('button', { type: 'button', textContent: t, className: c, onclick: f });
+  $('doneHint').textContent = '원래 것을 그대로 다시 낼까요, 내용을 고쳐서 발급할까요?';
+  $('doneList').replaceChildren(...rows.map((r) => {
+    const same = el('div', { className: 'same', hidden: true }, el('p', { className: 'hint', textContent: `내용, 번호, 발급일이 처음과 같은 파일입니다. 발급대장에 새 줄이 생기지 않습니다.${r.비고.includes('전체 번호') ? '\n다만 처음에는 전체 주민등록번호로 발급했고, 드라이브에 둔 이 파일은 뒷자리가 가려져 있습니다. 전체 번호가 필요하면 「고쳐서 발급」을 눌러 주세요.' : ''}` }),
+      el('div', { className: 'actions' }, b('PDF 받기', go(() => certRow(r))), ...(onPaper(methodsOf(r)) ? [b('인쇄용 PDF (레터지 없음)', go(() => paperRow(r)))] : []), b('이메일 보내기', go(() => mailRow(r))), ...(postOf(r) ? [b('우편 주소 라벨', go(() => openLabels(pendingLabels([r]))))] : [])));
+    return el('div', { className: 'doneItem' }, el('strong', { textContent: `${r.발급번호}호 ${CERTS[r.종류]?.file || r.종류}` }), el('p', { textContent: [[r.교회명, r.성명].filter(Boolean).join(' '), `${r.발급일} 발급`, r.받는방법].filter(Boolean).join(' · ') }),
+      el('div', { className: 'actions' }, b('원래 것 그대로', () => { same.hidden = false; same.querySelector('button').focus(); }, 'primary'), b('고쳐서 발급', go(() => startAgain(r)))), same);
+  }));
+  $('doneNew').hidden = !fresh; $('doneNew').onclick = fresh && go(fresh); $('doneDialog').showModal();
+}
+/** 이 신청 글로 이미 발급한 증명서 */
+const issuedFor = (source) => (source ? S.rows.filter((r) => Inbox.postKey(r.신청글) === Inbox.postKey(source) && ['발급', '일부 발송', '발송'].includes(r.상태)) : []);
+const fromPost = (source, make) => { const rows = issuedFor(source); if (rows.length) askAgain(rows, make); else make(); };
 /** 발급과 보내기를 마친 뒤: 칸을 비우고 신청함으로 갑니다. */
 function finish() {
   if (S.busy) return;
@@ -796,7 +811,7 @@ function drawRows() {
       act.push(b('이메일', () => mailRow(r)));
       for (const m of remaining(r)) act.push(b(`${m} 완료`, () => changeRow(r, `${r.발급번호}호를 ${m}(으)로 보낸 것으로 적을까요?`, sentChange(stamp(), m))));
     }
-    if (['발급', '일부 발송', '발송'].includes(r.상태)) act.push(b('다시 발급', () => startAgain(r)));
+    if (['발급', '일부 발송', '발송'].includes(r.상태)) act.push(b('다시 발급', () => askAgain([r])));
     if (!['취소', REDONE].includes(r.상태)) act.push(b('취소', () => changeRow(r, `${r.발급번호}호를 취소할까요? 이 번호는 다시 쓰지 않습니다.`, { 상태: '취소' })));
     return el('tr', { className: ['취소', REDONE].includes(r.상태) ? 'void' : '' }, ...[r.발급번호, r.발급일, r.종류, r.교회명, r.성명, r.받는방법, r.상태, r.발송기록].map((v, i) => (i === 6 && v && !['취소', REDONE].includes(v) ? el('td', {}, el('span', { className: `st ${v === '발송' ? 'ok' : ''}`, textContent: v })) : el('td', { textContent: v }))), el('td', {}, ...act));
   }));
@@ -807,6 +822,12 @@ const paperRow = (r) => run('인쇄용 PDF를 가져오는 중입니다.', async
   if (!f) throw new Error('드라이브에서 인쇄용 파일을 찾지 못했습니다.');
   save(new Uint8Array(await (await G.download(f.id)).arrayBuffer()), f.name);
   return `레터지 그림이 없는 인쇄용 PDF입니다. 배율 100%로 인쇄하세요.${r.비고.includes('전체 번호') ? ' 드라이브에 둔 파일이라 주민등록번호가 가려져 있습니다.' : ''}`;
+});
+const certRow = (r) => run('PDF를 가져오는 중입니다.', async () => {
+  const f = await G.findByRole(`cert-${r.처리ID}`);
+  if (!f) throw new Error('드라이브에서 이 증명서 파일을 찾지 못했습니다.');
+  save(new Uint8Array(await (await G.download(f.id)).arrayBuffer()), f.name);
+  return `${r.발급번호}호를 처음 발급한 그대로 받았습니다.${r.비고.includes('전체 번호') ? ' 드라이브에 둔 파일이라 주민등록번호가 가려져 있습니다.' : ''}`;
 });
 const mailRow = (r) => run('PDF를 가져오는 중입니다.', async () => {
   const f = await G.findByRole(`cert-${r.처리ID}`);
@@ -850,7 +871,7 @@ function drawInbox() {
       if (i === 0) { const c = el('input', { type: 'checkbox', checked: S.picked.has(x.source), onchange: () => { if (c.checked) S.picked.add(x.source); else S.picked.delete(x.source); syncPicked(); } }); c.setAttribute('aria-label', `${x.a.church || ''} ${x.a.name || ''} 신청 고르기`); td.prepend(c); }
       return td;
     }),
-    bin ? el('td', {}, b('되돌리기', () => restoreInbox([x.source])), b('완전히 지우기', () => purgeInbox([x.source], [x.a.church, x.a.name].filter(Boolean).join(' ')))) : el('td', {}, x.text ? b('이 신청으로 만들기', () => fillFrom(x.text, x.source, whenText(x), x.manual ? {} : { title: x.title, writer: x.writer })) : b('글 읽어 오기', () => readPosts([x.source])), ...(x.text && !x.manual ? [b('다시 읽기', () => readPosts([x.source]))] : []), ...(x.manual ? [b('고치기', () => openManual(x))] : []), b('지우기', () => removeInbox([x.source], [x.a.church, x.a.name].filter(Boolean).join(' ')))))));
+    bin ? el('td', {}, b('되돌리기', () => restoreInbox([x.source])), b('완전히 지우기', () => purgeInbox([x.source], [x.a.church, x.a.name].filter(Boolean).join(' ')))) : el('td', {}, x.text ? b('이 신청으로 만들기', () => fromPost(x.source, () => fillFrom(x.text, x.source, whenText(x), x.manual ? {} : { title: x.title, writer: x.writer }))) : b('글 읽어 오기', () => readPosts([x.source])), ...(x.text && !x.manual ? [b('다시 읽기', () => readPosts([x.source]))] : []), ...(x.manual ? [b('고치기', () => openManual(x))] : []), b('지우기', () => removeInbox([x.source], [x.a.church, x.a.name].filter(Boolean).join(' ')))))));
   syncPicked();
 }
 /** 읽어 올 글. 고른 것 가운데 안 읽은 글이 있으면 그것만, 모두 읽은 글이면 다시 읽어 바뀐 내용을 받습니다. */
@@ -980,7 +1001,7 @@ function receiveOne(raw, url, at, post = {}) {
   const x = inBoard(url); const text = hideRrn(raw);
   if (x && x.text !== text && (!x.text || parseApplication(text).count >= parseApplication(x.text).count)) { Inbox.addBoard([markChanged({ ...x, text })]); if (G.signedIn()) Inbox.syncBoard().catch(() => {}); }
   if (x && at && x.when !== at) { Inbox.addBoard([{ ...inBoard(url), when: at }]); if (G.signedIn()) Inbox.syncBoard().catch(() => {}); }
-  fillFrom(raw, url, whenText({ when: at || x?.when }), { title: post.title || x?.title || '', writer: post.writer || x?.writer || '' });
+  fromPost(/\d/.test(url) ? url : '', () => fillFrom(raw, url, whenText({ when: at || x?.when }), { title: post.title || x?.title || '', writer: post.writer || x?.writer || '' }));
 }
 
 // ---------------------------------------------------------------- 설정

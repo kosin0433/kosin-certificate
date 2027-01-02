@@ -144,6 +144,14 @@
     <div class="actions"><button type="button" id="manualSave" class="primary">신청함에 넣기</button><button value="cancel">닫기</button></div>
   </form>
 </dialog>
+<dialog id="doneDialog" aria-labelledby="doneTitle">
+  <form method="dialog">
+    <h2 id="doneTitle">이미 발급한 증명서입니다</h2>
+    <p id="doneHint" class="hint"></p>
+    <div id="doneList"></div>
+    <div class="actions"><button type="button" id="doneNew" hidden>이 신청으로 새 증명서 만들기</button><button value="cancel">닫기</button></div>
+  </form>
+</dialog>
 <dialog id="mailDialog">
   <form method="dialog">
     <h2>이메일 보내기</h2>
