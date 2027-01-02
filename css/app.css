@@ -44,10 +44,12 @@ details { background: rgb(255 255 255 / .75); border: 1px solid var(--line); bor
 .fit td input[type=checkbox] { width: 18px; height: 18px; margin: 0 8px 0 0; vertical-align: -3px; }
 .hint { margin: 6px 0; font-size: 14px; color: var(--soft); } .warn { margin: 6px 0; color: #8c1d18; font-size: 14px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.unlock { display: flex; align-items: flex-end; gap: 8px; max-width: 420px; } .unlock label { flex: 1; min-width: 0; margin: 0; } .unlock input, .unlock button { height: 44px; } #vaultBox .unlock { max-width: none; } .unlock button { flex: none; } /* 단추를 비밀번호 칸과 나란히 */
+#fullBox, #vaultPanel { display: grid; gap: 10px; justify-items: start; } #fullBox { margin-top: 10px; } #fullBox[hidden] { display: none; } #fullBox > *, #vaultPanel > * { width: 100%; margin: 0; } #vaultPanel > button { width: auto; } #vaultBox:empty, #vaultHits:empty { display: none; } #vaultHits p { margin: 0 0 6px; } .career + button, #saveSettings { margin-top: 8px; }
 .hit { display: block; width: 100%; text-align: left; margin-top: 6px; }
 .career { display: grid; grid-template-columns: 8em 8em 1fr auto; gap: 6px; margin-top: 6px; }
 #result:not(:empty) { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
-#result ul { margin: 6px 0 12px; padding-left: 20px; }
+#result ul { margin: 6px 0 12px; padding: 0; list-style: none; } #result li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; } #result li + li { margin-top: 8px; }
 #tab-ledger, #tab-inbox { margin: 16px 20px; padding: 24px; } #ledgerQuery { max-width: 320px; }
 .scroll { overflow-x: auto; margin-top: 14px; padding: 4px 10px; background: rgb(255 255 255 / .8); border-radius: 16px; } table { border-collapse: collapse; width: 100%; font-size: 14.5px; font-variant-numeric: tabular-nums; }
 thead th { font-size: 13px; font-weight: 600; color: var(--soft); } tbody tr:last-child td { border-bottom: 0; } tbody tr:hover { background: #f0f7ff; } .scroll:has(tbody:empty) { display: none; }
