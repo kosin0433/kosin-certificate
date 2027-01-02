@@ -36,7 +36,9 @@
       <button type="button" id="readApply">칸 채우기</button>
     </details>
     <p id="applyWhen" class="hint"></p>
+    <div id="whoBox" hidden></div>
     <fieldset><legend>증명서 종류</legend><div id="types" class="chips"></div></fieldset>
+    <fieldset id="againBox" hidden><legend id="againTitle"></legend><div id="againPick" class="again"></div><p class="hint">앞의 기록은 발급대장에 「다시 발급함」으로 남습니다. 발급일은 오늘 날짜로 들어갑니다.</p><button type="button" id="againStop">다시 발급 그만두기</button></fieldset>
     <div class="grid"><label>증명서 번호 <input id="certNo" inputmode="numeric" autocomplete="off" placeholder="로그인하면 다음 번호가 나옵니다"></label></div>
     <p id="certNoHint" class="hint">다음 번호가 저절로 들어갑니다. 바꾸려면 직접 고쳐 적으세요.</p>
     <div id="bookBox"><div id="bookHits"></div></div>
@@ -62,7 +64,7 @@
   <div class="actions"><button type="button" id="manualAdd" class="primary">신청 직접 넣기</button><button type="button" id="inboxReload" title="드라이브에 저장된 신청함과 발급 상태를 다시 읽어 옵니다. 홈페이지에는 접속하지 않습니다.">화면 새로 고침</button><label class="check"><input type="checkbox" id="inboxNew"> 새 신청만 보기</label><label class="check"><input type="checkbox" id="inboxTrash"> <span id="inboxTrashText">휴지통 보기</span></label></div>
   <p id="inboxHint" class="hint"></p>
   <div class="actions"><label class="check"><input type="checkbox" id="inboxPick"> 모두 고르기</label><button type="button" id="inboxRead" disabled>고른 글 읽어 오기</button><button type="button" id="inboxRestore" hidden disabled>고른 신청 되돌리기</button><button type="button" id="inboxDelete" disabled>고른 신청 지우기</button><button type="button" id="inboxForget" hidden></button></div>
-  <div class="scroll fit"><table><thead><tr><th>신청한 때</th><th>어디서</th><th>신청인</th><th>교회</th><th>성명</th><th>증명서</th><th>받는 방법</th><th>상태</th><th></th></tr></thead><tbody id="inboxRows"></tbody></table></div>
+  <div class="scroll fit"><table><thead><tr><th>신청한 때</th><th>어디서</th><th>제목</th><th>신청인</th><th>교회</th><th>성명</th><th>증명서</th><th>받는 방법</th><th>상태</th><th></th></tr></thead><tbody id="inboxRows"></tbody></table></div>
 </main>
 
 <main id="tab-ledger" hidden>

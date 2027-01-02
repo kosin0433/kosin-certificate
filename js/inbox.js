@@ -31,7 +31,7 @@ const merge = (old, add) => { // 글 하나에 한 줄. 새로 온 것이 앞의
   const map = new Map(); const gone = new Set([...removed].map(postKey));
   for (const x of [...old, ...add]) {
     const k = postKey(x.source); const was = map.get(k);
-    map.set(k, was ? { ...x, source: was.source, no: x.no || was.no, text: x.text || was.text, title: x.title || was.title, when: clock(x.when) || !clock(was.when) ? x.when || was.when : was.when, changed: x.changed || was.changed } : x);
+    map.set(k, was ? { ...x, source: was.source, no: x.no || was.no, text: x.text || was.text, title: x.title || was.title, writer: x.writer || was.writer || '', when: clock(x.when) || !clock(was.when) ? x.when || was.when : was.when, changed: x.changed || was.changed } : x);
   }
   return [...map.values()].filter((x) => !gone.has(postKey(x.source))).sort((a, b) => serial(b) - serial(a)); // 새 글이 위
 };

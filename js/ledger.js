@@ -27,6 +27,12 @@ export function parseNumber(s) {
   return m && Number(m[2]) > 0 ? { year: Number(m[1]), n: Number(m[2]) } : null;
 }
 
+/** 다시 발급해서 더는 쓰지 않는 앞의 기록 */
+export const REDONE = '다시 발급함';
+const live = (r) => r && !['취소', REDONE, '작성중'].includes(r.상태);
+export class GoneError extends Error {
+  constructor(number) { super(`${number}호는 이미 취소했거나 다시 발급한 기록입니다. 발급대장을 새로 고쳐 확인해 주세요.`); }
+}
 export class TakenError extends Error {
   constructor(number) { super(`${number}호는 이미 쓴 번호입니다.`); }
 }
@@ -110,6 +116,24 @@ export class Ledger {
       return number;
     }
     throw new Error('번호를 받지 못했습니다. 잠시 뒤 다시 해 주세요.');
+  }
+
+  /** 다시 발급하려는 앞의 기록이 아직 쓸 수 있는지 봅니다. */
+  async checkOld(old) { if (!live((await this.rows()).find((r) => r.처리ID === old.처리ID))) throw new GoneError(old.발급번호); }
+  /** 원래 번호 그대로 다시 발급할 줄을 더합니다. 앞의 줄은 지우지 않습니다. */
+  async again(old, record) {
+    const uid = record.처리ID; const number = old.발급번호; const rows = await this.rows();
+    if (rows.some((r) => r.처리ID === uid)) return number; // 지난 요청의 답만 못 받은 경우
+    if (!live(rows.find((r) => r.처리ID === old.처리ID))) throw new GoneError(number);
+    await this.batch([{ appendCells: { sheetId: LEDGER, rows: [row(COLUMNS.map((c) => (c === '발급번호' ? number : c === '상태' ? '작성중' : record[c])))], fields: 'userEnteredValue' } }]);
+    const after = (await this.rows()).filter((r) => r.발급번호 === number && !['취소', REDONE].includes(r.상태) && r.처리ID !== old.처리ID).map((r) => r.처리ID).sort();
+    if (after[0] !== uid) { await this.update(uid, { 상태: '취소', 비고: '다른 창에서 먼저 다시 발급해 자동 취소', 처리ID: `${uid}-x` }); throw new GoneError(number); }
+    return number;
+  }
+  /** 새 증명서가 다 만들어진 뒤 앞의 줄에 다시 발급한 것을 적습니다. */
+  async retire(old, number, day) {
+    const r = (await this.rows()).find((x) => x.처리ID === old.처리ID);
+    if (r && r.상태 !== REDONE) await this.update(old.처리ID, { 상태: REDONE, 비고: [`${day}에 ${number}호로 다시 발급`, r.비고].filter(Boolean).join(' / ') });
   }
 
   /** 줄 순서가 바뀌어도 맞는 줄을 고치도록 처리ID로 찾습니다. */

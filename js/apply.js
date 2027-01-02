@@ -11,7 +11,7 @@ const LABELS = {
   churchAddr: ['교회소재지', '소재지', '교회주소'], addr: ['본인주소', '자택주소', '주소'], role: ['직위', '직분'], rrn: ['주민등록번호', '주민번호', '생년월일'],
   types: ['신청증명서', '증명서종류', '증명종류', '신청종류', '종류'], purpose: ['용도', '제출처', '사용용도'], copies: ['부수', '통수'],
   method: ['수신방법', '받는방법', '수령방법', '발급방법', '발송방법', '수신형태', '발급형태'], postAddr: ['우편주소', '우편물주소', '받을주소', '받는주소', '배송지', '수령주소', '우편받을주소'], zip: ['우편번호'],
-  to: ['받는사람', '받는분', '수령인', '수신인', '신청인', '신청자'], tel: ['연락처', '휴대전화', '휴대폰', '핸드폰', '전화번호', '전화'], email: ['이메일', '메일', 'email', 'e-mail'], fax: ['팩스', '팩스번호', 'fax'], sex: ['성별'],
+  to: ['받는사람', '받는분', '수령인', '수신인', '신청인', '신청자', '신청인성명', '신청인이름', '신청인명', '신청인정보', '신청자성명', '신청자이름', '신청자명'], tel: ['연락처', '휴대전화', '휴대폰', '핸드폰', '전화번호', '전화'], email: ['이메일', '메일', 'email', 'e-mail'], fax: ['팩스', '팩스번호', 'fax'], sex: ['성별'],
 };
 
 /** 'PDF파일(사본)'과 'PDF파일(게시판댓글)(사본)'은 게시판, 'PDF파일(이메일)(사본)'은 이메일로 보냅니다. */
@@ -82,14 +82,14 @@ export function listen(onApply, onList, onPosts, onAlive) {
     if (e.data?.type === 'kosin-alive') { onAlive(); return; }
     if (['kosin-list', 'kosin-posts'].includes(e.data?.type) && Array.isArray(e.data.items)) {
       const s = (v, n) => String(v || '').slice(0, n); const { source, origin } = e;
-      const items = e.data.items.slice(0, 100).map((x) => ({ kind: '게시판', text: hideRrn(s(x?.text, 20000)), source: s(x?.url, 300), title: s(x?.title, 100), no: s(x?.no, 7).replace(/\D/g, ''), when: s(x?.when, 40), replied: Boolean(x?.replied) })).filter((x) => CONFIG.boardOrigins.some((o) => x.source.startsWith(`${o}/`)));
+      const items = e.data.items.slice(0, 100).map((x) => ({ kind: '게시판', text: hideRrn(s(x?.text, 20000)), source: s(x?.url, 300), title: hideRrn(s(x?.title, 100)), writer: hideRrn(s(x?.writer, 60)), no: s(x?.no, 7).replace(/\D/g, ''), when: s(x?.when, 40), replied: Boolean(x?.replied) })).filter((x) => CONFIG.boardOrigins.some((o) => x.source.startsWith(`${o}/`)));
       if (e.data.type === 'kosin-posts') onPosts(items, { left: Number(e.data.left) || 0, stopped: s(e.data.stopped, 40), id: e.data.id });
       // 예전 북마크는 목록에서 글까지 모두 읽어 보내며, 번호가 없습니다.
       else onList(items, { old: e.data.items.some((x) => x?.text !== undefined), open: () => !source.closed, tell: (type, more) => source.postMessage({ type, ...more }, origin) });
       return;
     }
     if (e.data?.type !== 'kosin-apply' || typeof e.data.text !== 'string') return;
-    onApply(e.data.text.slice(0, 20000), String(e.data.url || '').slice(0, 300), String(e.data.when || '').slice(0, 40));
+    onApply(e.data.text.slice(0, 20000), String(e.data.url || '').slice(0, 300), String(e.data.when || '').slice(0, 40), { title: hideRrn(String(e.data.title || '').slice(0, 100)), writer: hideRrn(String(e.data.writer || '').slice(0, 60)) });
   });
   window.addEventListener('hashchange', ready);
   ready();
