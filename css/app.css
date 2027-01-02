@@ -44,7 +44,7 @@ details { background: rgb(255 255 255 / .75); border: 1px solid var(--line); bor
 .fit td input[type=checkbox] { width: 18px; height: 18px; margin: 0 8px 0 0; vertical-align: -3px; }
 .hint { margin: 6px 0; font-size: 14px; color: var(--soft); } .warn { margin: 6px 0; color: #8c1d18; font-size: 14px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.unlock { display: flex; align-items: flex-end; gap: 8px; max-width: 420px; } .unlock label { flex: 1; min-width: 0; margin: 0; } .unlock input, .unlock button { height: 42px; } .unlock button { flex: none; } /* 단추를 비밀번호 칸과 나란히 */
+.unlock { display: flex; align-items: flex-end; gap: 8px; max-width: 420px; } .unlock label { flex: 1; min-width: 0; margin: 0; } .unlock input, .unlock button { height: 44px; } #vaultBox .unlock { max-width: none; } .unlock button { flex: none; } /* 단추를 비밀번호 칸과 나란히 */
 #fullBox, #vaultPanel { display: grid; gap: 10px; justify-items: start; } #fullBox { margin-top: 10px; } #fullBox[hidden] { display: none; } #fullBox > *, #vaultPanel > * { width: 100%; margin: 0; } #vaultPanel > button { width: auto; } #vaultBox:empty, #vaultHits:empty { display: none; } #vaultHits p { margin: 0 0 6px; } .career + button, #saveSettings { margin-top: 8px; }
 .hit { display: block; width: 100%; text-align: left; margin-top: 6px; }
 .career { display: grid; grid-template-columns: 8em 8em 1fr auto; gap: 6px; margin-top: 6px; }
