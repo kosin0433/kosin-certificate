@@ -83,7 +83,7 @@ test('중간에 끊겨도 같은 번호로 이어서 발급하고, 전체 번호
   await page.click('#approve'); await idle(page, /이어서 발급/);
   assert.equal(g.ledger[1][11], '작성중');
   await page.click('#approve'); await idle(page, /1건을 발급/);
-  assert.equal(g.ledger.length, 2); assert.equal(g.ledger[1][11], '발급'); assert.equal(g.ledger[1][17], '전체 번호로 발급 / 직위: 담임목사');
+  assert.equal(g.ledger.length, 2); assert.equal(g.ledger[1][11], '발급'); assert.equal(g.ledger[1][17], '전체 번호로 발급 / 직위: 담임목사 / 찍은 이름: 대한예수교장로회 시험교회');
   assert.doesNotMatch(JSON.stringify(g.ledger), /1234567/);
   const drawn = await page.evaluate(() => window.__t.filter((s) => s.startsWith('주 민')));
   assert.ok(drawn.some((s) => s.includes('1234567'))); // 내려받는 파일
@@ -133,7 +133,7 @@ test('증명서에 찍을 교회 이름을 주소록과 다르게 고칠 수 있
   await page.click('.hit >> nth=0'); // 주소록 줄을 다시 눌러도 그대로
   assert.equal(await page.inputValue('[name=churchPrint]'), '새이름예배당');
   await page.click('#approve'); await idle(page, /3건을 발급/);
-  assert.equal(g.ledger[1][3], '새이름예배당'); assert.equal(g.ledger[1][17], '직위: 담임목사 / 주소록 이름: 시험교회');
+  assert.equal(g.ledger[1][3], '새이름예배당'); assert.equal(g.ledger[1][17], '직위: 담임목사 / 찍은 이름: 새이름예배당 / 주소록 이름: 시험교회');
   await page.click('text=이메일 보내기'); assert.match(await page.inputValue('#mailSubject'), /새이름예배당 소속증명서/);
   await page.click('#mailDialog >> text=닫기'); await page.click('#reset');
   assert.equal(await page.inputValue('[name=churchPrint]'), ''); assert.ok(await page.isChecked('#denom'));
@@ -230,6 +230,26 @@ test('직인증명서에 그 교회 직인이 저절로 들어가고, 교회를 
   await page.click('text=이 교회 직인으로 저장'); await idle(page, /저장했습니다/);
   await page.fill('[name=church]', '겹침'); await images(3); await page.fill('[name=church]', '없는'); await page.waitForFunction(() => /직접 저장한 직인/.test(document.getElementById('sealNow').textContent));
   await page.click('#approve'); await idle(page, /1건을 발급/); assert.equal(g.ledger[1][2], '직인');
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('전에 찍은 교회 이름을 기본값으로 넣고, 고칠 수 있으며, 다른 노회의 같은 이름과 섞지 않음', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page);
+  const img = (await png(page, '#06c')).toString('base64'); const one = (church, presbytery) => ({ tab: church, church, addr: '', pastor: '아무개', presbytery, png: img });
+  await page.setInputFiles('#fileSeals', { name: '교회직인.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ kind: 'kosin-church-seals', items: [one('대한예수교장로회(고신) 옛교회', '가나노회'), one('대한예수교장로회 겹침교회', '다라노회'), one('대한예수교장로회(고신)겹침교회', '마바노회'), one('오타교회', '가나노회'), one('대한예수교장노회 틀린교회', '가나노회')] })) }); await idle(page, /직인 5개/);
+  const add = (n, church, pres, note, state = '발급') => { const r = Array(19).fill(''); Object.assign(r, { 0: `2027-${n}`, 3: church, 4: pres, 5: '아무개', 11: state, 17: note, 18: `u${n}` }); g.ledger.push(r); };
+  add('0001', '시험교회', '가나노회', '찍은 이름: 대한예수교장로회 시험교회'); add('0002', '시험교회', '가나노회', '직위: 담임목사 / 찍은 이름: 대한예수교장로회(고신) 시험교회'); add('0003', '시험교회', '가나노회', '찍은 이름: 취소한교회', '취소');
+  add('0004', '새이름예배당', '가나노회', '찍은 이름: 새이름예배당 / 주소록 이름: 둘교회'); add('0005', '민교회', '가나노회', '찍은 이름: 민교회'); add('0006', '모름교회', '가나노회', '직위: 담임목사');
+  await page.reload(); await page.click('#login'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor); await page.click('[data-tab=make]');
+  const is = async (church, pres, want, hint) => { await page.fill('[name=presbytery]', pres); await page.fill('[name=church]', church); await page.waitForFunction(([w, h]) => document.querySelector('[name=churchPrint]').value === w && new RegExp(h).test(document.getElementById('printHint').textContent), [want, hint], { timeout: 5000 }).catch(async () => assert.fail(`${church} ${pres}: ${await page.inputValue('[name=churchPrint]')} / ${await page.textContent('#printHint')}`)); };
+  await is('시험', '가나', '대한예수교장로회(고신) 시험교회', '2027-0002호'); assert.ok(await page.isChecked('#denom')); if (OUT) await page.screenshot({ path: `${OUT}/print.png` }); // 가장 새 기록, 취소한 것은 빼고
+  await page.uncheck('#denom'); assert.equal(await page.inputValue('[name=churchPrint]'), '시험교회'); await page.check('#denom'); assert.equal(await page.inputValue('[name=churchPrint]'), '대한예수교장로회(고신) 시험교회');
+  await page.click('#reset');
+  await is('둘', '가나', '새이름예배당', '2027-0004호'); await is('민교회', '가나', '민교회', '0005호'); assert.ok(!(await page.isChecked('#denom'))); await is('모름', '가나', '대한예수교장로회 모름교회', '^$');
+  await is('옛', '', '대한예수교장로회(고신) 옛교회', '예전 직인증명서'); await is('틀린', '가나', '대한예수교장로회 틀린교회', '^$');
+  await is('겹침', '', '대한예수교장로회 겹침교회', '여러 노회'); await is('겹침', '마바', '대한예수교장로회(고신)겹침교회', '예전 직인증명서'); await is('겹침', '다라', '대한예수교장로회 겹침교회', '예전 직인증명서'); await is('겹침', '사아', '대한예수교장로회 겹침교회', '^$');
+  await page.waitForFunction(() => document.querySelector('#sheet svg').textContent.includes('대한예수교장로회 겹침교회'));
+  await page.fill('[name=churchPrint]', '내가고친교회'); await page.fill('[name=presbytery]', '마바'); await page.waitForTimeout(500); assert.equal(await page.inputValue('[name=churchPrint]'), '내가고친교회'); // 직접 고친 이름은 그대로
   assert.deepEqual(errors, []); await ctx.close();
 });
 

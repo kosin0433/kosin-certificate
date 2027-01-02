@@ -128,7 +128,8 @@ export const churchFull = (v) => {
   return `${DENOM} ${s}`;
 };
 export const DENOM = '대한예수교장로회';
-export const withoutDenom = (v) => clean(v).replace(/^대한예수교장로회\s*/, '');
+/** 앞의 「대한예수교장로회」와 바로 뒤의 「(고신)」을 뺍니다. */
+export const withoutDenom = (v) => clean(v).replace(/^대한예수교장로회\s*(?:\([^)]*\)\s*)?/, '');
 /** 증명서에 찍을 교회 이름. 직접 적은 이름(churchPrint)은 한 글자도 바꾸지 않습니다. */
 export const printedChurch = (form) => clean(form.churchPrint) || (form.noDenom ? withoutDenom(churchFull(form.church)) : churchFull(form.church));
 export const presbyteryFull = (v) => { const s = clean(v); return s && !s.endsWith('노회') ? `${s}노회` : s; };
