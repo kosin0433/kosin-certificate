@@ -168,30 +168,38 @@ export function guess(raw, { book = [], records = [], year = new Date().getFullY
 }
 
 /**
- * 신청 글에 교회나 성명이 없을 때 신청인(없으면 글쓴이)과 제목을 보고 주소록과 전에 발급한 기록에서 찾습니다.
- * 한 곳뿐이면 found, 여럿이면 picks. 글에 적힌 것은 바꾸지 않습니다. 모자란 것이 없으면 null.
+ * 신청 글에 교회나 성명이 없을 때 주소록과 전에 발급한 기록에서 찾습니다. 대표자 성명이 적혀 있으면 그것부터, 다음은 글의 신청인, 끝으로 게시판 작성자를 봅니다.
+ * 한 곳뿐이면 found, 여럿이면 picks. by 는 무엇으로 찾았는지. 글에 적힌 것은 바꾸지 않습니다. 모자란 것이 없으면 null.
  */
-export function inferWho(a, { writer = '', title = '', book = [], records = [] } = {}) {
+export function inferWho(a, { title = '', writer = '', book = [], records = [] } = {}) {
   if (a.church && a.name) return null;
-  const who = (a.to || writer).trim(); const clues = [who, title];
-  const first = (re) => clues.map((t) => t.match(re)?.[1]).find(Boolean) || '';
+  const asker = (a.asker || a.to || '').trim(); const mine = squash(a.name);
+  const first = (re) => [asker, title, writer].map((t) => t.match(re)?.[1]).find(Boolean) || '';
   const church = a.church || first(/([가-힣A-Za-z0-9]{1,15}?\s?교회)/); const ck = churchKey(church);
   const pk = presbyteryKey(a.presbytery || first(/([가-힣]{2,6}\s?노회)/));
-  const bare = who.replace(/[가-힣A-Za-z0-9]+\s?(?:교회|노회)/g, ' ').replace(new RegExp(`\\s*(?:${TITLE}|${OTHER})\\s*님?\\s*$`), '').replace(/[()[\]]/g, ' ');
-  const mine = /^[가-힣]{2,4}$/.test(squash(bare)) ? squash(bare) : ''; const name = squash(a.name || mine);
-  const spots = new Map();
-  const add = (x) => { const k = [churchKey(x.church), presbyteryKey(x.presbytery), x.name].join('|'); if (!spots.has(k)) spots.set(k, x); };
   const okP = (p) => !pk || !presbyteryKey(p) || presbyteryKey(p) === pk; const okC = (c) => !ck || churchKey(c) === ck;
-  if (name) {
+  const bare = (who) => { const t = squash(who.replace(/[가-힣A-Za-z0-9]+\s?(?:교회|노회)/g, ' ').replace(new RegExp(`\\s*(?:${TITLE}|${OTHER})\\s*님?\\s*$`), '').replace(/[()[\]]/g, ' ')); return /^[가-힣]{2,4}$/.test(t) ? t : ''; };
+  const search = (name) => {
+    const spots = new Map(); const other = mine && name !== mine; // 대표자가 따로 적혀 있으면 교회만 씀
+    const add = (x) => { const k = [churchKey(x.church), presbyteryKey(x.presbytery)].join('|'); if (!spots.has(k)) spots.set(k, other ? { ...x, name: mine, role: '', addr: '' } : x); };
     for (const b of book) if (okP(b.presbytery) && okC(b.name)) {
       const p = (b.people || []).find((x) => squash(x.name) === name);
       if (p || squash(b.pastor) === name) add({ church: withChurch(b.name), presbytery: b.presbytery, name, role: squash(b.pastor) === name ? '담임목사' : roleName(p.role), book: b, addr: p?.addr || '', from: '주소록' });
     }
     const here = (r) => [...spots.values()].some((x) => churchKey(x.church) === churchKey(r.c) && okSame(x.presbytery, r.p));
     for (const r of records) if (squash(r.n) === name && r.c && okP(r.p) && okC(r.c) && !here(r)) add({ church: withChurch(r.c.replace(/^대한예수교장로회\s*(?:\([^)]*\))?\s*/, '')), presbytery: r.p, name, role: roleName(r.r || ''), from: '전에 발급한 기록' });
+    return [...spots.values()];
+  };
+  const whos = [['대표자 성명', a.name || '', mine], ['신청인', asker, bare(asker)], ['작성자', writer.trim(), bare(writer)]].filter(([, t]) => t);
+  const give = (list, by) => ({ by, tried, church: ck && !a.church ? withChurch(church) : '', found: list.length === 1 ? list[0] : null, picks: list.length > 1 ? list.slice(0, 10) : [] });
+  const tried = whos.map(([k, t]) => `${k} 「${t}」`).join(', ') || '제목'; let many = null;
+  for (const [k, t, name] of whos) {
+    const list = name ? search(name) : []; const by = `${k} 「${t}」`;
+    if (list.length === 1) return give(list, by);
+    if (list.length && !many) many = give(list, by);
   }
-  if (!spots.size && ck && !a.name) for (const b of book) if (okC(b.name) && okP(b.presbytery) && b.pastor) add({ church: withChurch(b.name), presbytery: b.presbytery, name: squash(b.pastor), role: '담임목사', book: b, addr: (b.people || []).find((x) => squash(x.name) === squash(b.pastor))?.addr || '', from: '주소록', pastor: true });
-  const all = [...spots.values()];
-  return { who, church: ck && !a.church ? withChurch(church) : '', found: all.length === 1 ? all[0] : null, picks: all.length > 1 ? all.slice(0, 10) : [] };
+  if (many) return many;
+  const led = ck && !mine ? book.filter((b) => okC(b.name) && okP(b.presbytery) && b.pastor) : []; // 교회만 알면 담임목사
+  return give(led.map((b) => ({ church: withChurch(b.name), presbytery: b.presbytery, name: squash(b.pastor), role: '담임목사', book: b, addr: (b.people || []).find((x) => squash(x.name) === squash(b.pastor))?.addr || '', from: '주소록', pastor: true })), '신청 글의 교회 이름');
 }
 const okSame = (p, q) => !presbyteryKey(p) || !presbyteryKey(q) || presbyteryKey(p) === presbyteryKey(q);

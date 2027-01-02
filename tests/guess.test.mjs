@@ -56,15 +56,20 @@ test('위임목사와 전임목사는 담임목사로 적고, 다른 직위와 �
 });
 test('교회나 성명이 없는 신청은 신청인과 제목으로 찾고, 여럿이면 고르게 함', () => {
   const w = (a, o) => inferWho(a, { book, records, ...o }); const at = (x) => [x?.church, x?.presbytery, x?.name, x?.role];
-  assert.equal(w({ church: '시험', name: '홍길동' }, { writer: '강부목' }), null); // 글에 적혀 있으면 짐작하지 않음
-  assert.deepEqual(at(w({}, { writer: '강부목 목사' }).found), ['시험교회', '가나', '강부목', '부목사']);
-  assert.deepEqual(at(w({ to: '홍길동' }, { writer: '강부목' }).found), ['시험교회', '가나', '홍길동', '담임목사']); // 신청인 칸이 글쓴이보다 먼저
-  assert.deepEqual(at(w({}, { writer: '최기록' }).found), ['기록교회', '마바', '최기록', '부목사']); // 전에 발급한 기록
-  assert.deepEqual(at(w({ name: '문새빛' }, { writer: '김집사' }).found), ['새빛교회', '다라중부', '문새빛', '담임목사']);
-  const two = w({}, { writer: '은혜교회 사무원' }); assert.equal(two.found, null); assert.deepEqual(two.picks.map((p) => p.presbytery), ['가나', '다라중부']);
-  assert.equal(w({}, { writer: '은혜교회', title: '다라중부노회 소속증명' }).found.name, '오다른');
-  const none = w({}, { writer: '모르는이', title: '신청합니다' }); assert.equal(none.found, null); assert.deepEqual(none.picks, []);
-  assert.equal(w({ name: '모르는이' }, { writer: '모르는이', title: '시험교회' }).found, null); // 글에 적힌 분을 담임목사로 바꾸지 않음
+  assert.equal(w({ church: '시험', name: '홍길동', asker: '강부목' }), null); // 글에 적혀 있으면 짐작하지 않음
+  assert.deepEqual(at(w({ asker: '강부목 목사' }).found), ['시험교회', '가나', '강부목', '부목사']);
+  assert.deepEqual(at(w({ to: '홍길동' }, { title: '강부목' }).found), ['시험교회', '가나', '홍길동', '담임목사']);
+  assert.deepEqual(at(w({ asker: '최기록' }).found), ['기록교회', '마바', '최기록', '부목사']); // 전에 발급한 기록
+  assert.deepEqual(at(w({ name: '문새빛', asker: '김집사' }).found), ['새빛교회', '다라중부', '문새빛', '담임목사']);
+  const two = w({ asker: '은혜교회 사무원' }); assert.equal(two.found, null); assert.deepEqual(two.picks.map((p) => p.presbytery), ['가나', '다라중부']);
+  assert.equal(w({ asker: '은혜교회' }, { title: '다라중부노회 소속증명' }).found.name, '오다른');
+  // 대표자 성명, 신청인, 작성자 순서
+  assert.deepEqual(at(w({ asker: '모르는이' }, { writer: '강부목' }).found), ['시험교회', '가나', '강부목', '부목사']); assert.match(w({ asker: '모르는이' }, { writer: '강부목' }).by, /작성자 「강부목」/);
+  assert.equal(w({ asker: '강부목' }, { writer: '문새빛' }).found.name, '강부목'); assert.equal(w({ name: '문새빛', asker: '강부목' }).found.church, '새빛교회');
+  assert.deepEqual(at(w({ name: '모르는이', asker: '강부목' }).found), ['시험교회', '가나', '모르는이', '']); // 신청인의 교회만 쓰고 직위는 옮기지 않음
+  assert.equal(w({ asker: '모르는이' }, { writer: '그늘나무' }).found, null);
+  const none = w({ asker: '모르는이' }, { title: '신청합니다' }); assert.equal(none.found, null); assert.deepEqual(none.picks, []);
+  assert.equal(w({ name: '모르는이', asker: '모르는이' }, { title: '시험교회' }).found, null); // 글에 적힌 분을 담임목사로 바꾸지 않음
 });
 test('짐작한 칸에는 까닭을 적고, 실마리가 없으면 비워 둠', () => {
   const a = g('새빛교회 소속증명서요'); assert.ok(a.why.name && a.why.purpose && a.why.copies && a.why.presbytery); assert.equal(a.why.church, undefined);
