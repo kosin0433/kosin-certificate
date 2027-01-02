@@ -119,6 +119,8 @@ export async function upload({ name, blob, parent, role, replaceId }) {
     { method: replaceId ? 'PATCH' : 'POST', body, type: `multipart/related; boundary=${boundary}` });
 }
 export const rename = (id, name) => api(`${DRIVE}/${encodeURIComponent(id)}?fields=id`, { method: 'PATCH', json: { name } });
+/** 드라이브 휴지통으로 옮깁니다. 30일 안에는 드라이브에서 되살릴 수 있습니다. */
+export const trash = (id) => api(`${DRIVE}/${encodeURIComponent(id)}?fields=id`, { method: 'PATCH', json: { trashed: true } });
 export async function saveAsset(role, name, blob) {
   const old = await findByRole(role);
   return upload({ name, blob, role, replaceId: old?.id, parent: old ? undefined : await rootFolder() });

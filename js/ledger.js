@@ -130,10 +130,15 @@ export class Ledger {
     if (after[0] !== uid) { await this.update(uid, { 상태: '취소', 비고: '다른 창에서 먼저 다시 발급해 자동 취소', 처리ID: `${uid}-x` }); throw new GoneError(number); }
     return number;
   }
-  /** 새 증명서가 다 만들어진 뒤 앞의 줄에 다시 발급한 것을 적습니다. */
+  /** 같은 번호로 고쳐 발급한 것이 다 만들어진 뒤 앞의 줄을 쓰지 않는 기록으로 바꿉니다. */
   async retire(old, number, day) {
     const r = (await this.rows()).find((x) => x.처리ID === old.처리ID);
     if (r && r.상태 !== REDONE) await this.update(old.처리ID, { 상태: REDONE, 비고: [`${day}에 ${number}호로 다시 발급`, r.비고].filter(Boolean).join(' / ') });
+  }
+  /** 새 번호로 하나 더 발급한 경우: 앞의 증명서도 그대로 쓰는 것이므로 상태는 두고 새 번호만 적어 둡니다. */
+  async noteNew(old, number, day) {
+    const r = (await this.rows()).find((x) => x.처리ID === old.처리ID); const text = `${number}호로 다시 발급`;
+    if (r && !r.비고.includes(text)) await this.update(old.처리ID, { 비고: [`${day}에 ${text}`, r.비고].filter(Boolean).join(' / ') });
   }
 
   /** 줄 순서가 바뀌어도 맞는 줄을 고치도록 처리ID로 찾습니다. */

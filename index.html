@@ -43,7 +43,7 @@
     <p id="applyWhen" class="hint"></p>
     <div id="whoBox" hidden></div>
     <fieldset><legend>증명서 종류</legend><div id="types" class="chips"></div></fieldset>
-    <fieldset id="againBox" hidden><legend id="againTitle"></legend><div id="againPick" class="again"></div><p class="hint">앞의 기록은 발급대장에 「다시 발급함」으로 남습니다. 발급일은 오늘 날짜로 들어갑니다.</p><button type="button" id="againStop">다시 발급 그만두기</button></fieldset>
+    <fieldset id="againBox" hidden><legend id="againTitle"></legend><div id="againPick" class="again"></div><p class="hint">문제가 있어 고치면 고친 것만 남고, 앞의 파일은 드라이브 휴지통으로 갑니다. 문제가 없으면 앞의 증명서와 새 증명서를 모두 보관합니다. 총회장 이름과 직인은 지금 설정에 있는 것이 들어갑니다.</p><button type="button" id="againStop">다시 발급 그만두기</button></fieldset>
     <div class="grid"><label>증명서 번호 <input id="certNo" inputmode="numeric" autocomplete="off" placeholder="로그인하면 다음 번호가 나옵니다"></label></div>
     <p id="certNoHint" class="hint">다음 번호가 저절로 들어갑니다. 바꾸려면 직접 고쳐 적으세요.</p>
     <div id="bookBox"><div id="bookHits"></div></div>
@@ -142,6 +142,14 @@
     <div id="manualFields" class="grid"></div>
     <p id="manualError" class="warn" role="alert"></p>
     <div class="actions"><button type="button" id="manualSave" class="primary">신청함에 넣기</button><button value="cancel">닫기</button></div>
+  </form>
+</dialog>
+<dialog id="doneDialog" aria-labelledby="doneTitle">
+  <form method="dialog">
+    <h2 id="doneTitle">이미 발급한 증명서입니다</h2>
+    <div id="donePick" class="chips"></div>
+    <div class="doneWrap"><div id="doneView" role="img" aria-label="처음 발급한 증명서"></div><div><p id="doneHint" class="hint"></p><details id="doneChanged" hidden><summary id="doneChangedAt" class="warn"></summary><pre id="doneChangedText"></pre></details><div id="doneList"></div></div></div>
+    <div class="actions"><button type="button" id="doneNew" hidden>이 신청으로 새 증명서 만들기</button><button value="cancel">닫기</button></div>
   </form>
 </dialog>
 <dialog id="mailDialog">

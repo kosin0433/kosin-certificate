@@ -28,15 +28,31 @@ export function postOf(r) {
   return { zip, addr, to, tel };
 }
 
-/** 아직 보냈다고 적지 않은 방법. 발송기록은 '날짜 시각 방법 …' 이 ' / ' 로 이어집니다. */
-export function remaining(r) {
-  const sent = r.발송기록.split(' / ').map((x) => x.split(' ')[2]);
-  return methodsOf(r).filter((m) => !sent.includes(m));
-}
-/** 한 가지 방법으로 보낸 것을 적습니다. 남은 방법이 있으면 '일부 발송' 입니다. */
-export const sentChange = (stamp, method, to = '') => (r) => {
-  const 발송기록 = [r.발송기록, [stamp, method, to].filter(Boolean).join(' ')].filter(Boolean).join(' / ');
-  return { 상태: remaining({ ...r, 발송기록 }).length ? '일부 발송' : '발송', 발송기록 };
+// 발송기록은 '날짜 시각 일 …' 이 ' / ' 로 이어집니다. 일은 '우편'(보냄), '우편요청'(보낸 뒤 또 보내 달라고 함), '우편취소'(안 보내기로 함) 입니다.
+const log = (r, ...words) => [r.발송기록, words.filter(Boolean).map((w) => String(w).replaceAll(' / ', ' ')).join(' ')].filter(Boolean).join(' / ');
+const acts = (r, m) => r.발송기록.split(' / ').map((x) => x.split(' ')).filter((x) => [m, `${m}요청`, `${m}취소`].includes(x[2]));
+/** 마지막으로 보낸 때. 보낸 적이 없으면 '' */
+export const sentAt = (r, m) => acts(r, m).filter((x) => x[2] === m).at(-1)?.slice(0, 2).join(' ') || '';
+/** 아직 보내지 않은 방법. 보낸 뒤에 또 보내 달라고 한 것도 들어갑니다. */
+export const remaining = (r) => methodsOf(r).filter((m) => { const last = acts(r, m).at(-1)?.[2]; return !last || last === `${m}요청`; });
+/** 보낸 것이 하나라도 있으면 남은 방법에 따라 '일부 발송' 이나 '발송' */
+const state = (r) => (!METHODS.some((m) => sentAt(r, m)) ? r.상태 : remaining(r).length ? '일부 발송' : '발송');
+const withMethod = (r, method, line) => ({
+  받는방법: METHODS.filter((m) => m === method || methodsOf(r).includes(m)).join(', '),
+  받는곳: r.받는곳.split('\n').includes(line) || (!line && methodsOf(r).includes(method)) ? r.받는곳 : [...r.받는곳.split('\n').filter((l) => l && l !== method && !l.startsWith(`${method}: `)), line || method].join('\n') });
+const finish = (r, change) => ({ ...change, 상태: state({ ...r, ...change }) });
+/** 한 가지 방법으로 보낸 것을 적습니다. 신청에 없던 방법이면 받는 방법에도 더합니다. */
+export const sentChange = (stamp, method, to = '', line = '') => (r) => finish(r, { ...withMethod(r, method, line), 발송기록: log(r, stamp, method, to) });
+/** 발급한 뒤에 그 방법으로도 보내 달라고 한 것. 이미 보낸 방법이면 다시 보낼 것으로 적고, 우편 주소가 바뀌었으면 앞의 주소를 남깁니다. */
+export const askChange = (stamp, method, line) => (r) => {
+  const old = r.받는곳.split('\n').find((l) => l.startsWith(`${method}: `)); const again = methodsOf(r).includes(method) && !remaining(r).includes(method);
+  return finish(r, { ...withMethod(r, method, line), 발송기록: again ? log(r, stamp, `${method}요청`, old && old !== line ? `(앞에 보낸 곳 ${old.slice(4)})` : '') : r.발송기록 });
+};
+/** 아직 보내지 않은 방법을 안 보내기로 함 */
+export const dropChange = (stamp, method) => (r) => {
+  if (!remaining(r).includes(method) || methodsOf(r).length < 2) return {};
+  const gone = sentAt(r, method) ? {} : { 받는방법: methodsOf(r).filter((m) => m !== method).join(', '), 받는곳: r.받는곳.split('\n').filter((l) => l !== method && !l.startsWith(`${method}: `)).join('\n') };
+  return finish(r, { ...gone, 발송기록: log(r, stamp, `${method}취소`) });
 };
 
 // ---------------------------------------------------------------- 라벨

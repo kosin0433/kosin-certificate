@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 
 const ROOT = new URL('..', import.meta.url).pathname;
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.ttf': 'font/ttf' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.ttf': 'font/ttf' };
 export function serve() {
   const s = http.createServer(async (q, r) => {
     const p = normalize(decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
@@ -43,7 +43,7 @@ export class FakeGoogle {
       f.modifiedTime = new Date().toISOString();
       return ok({ id: f.id, name: f.name, webViewLink: f.webViewLink });
     }
-    if (p === '/drive/v3/files' && m === 'GET') { const role = u.searchParams.get('q').match(/value='([^']*)'/)[1]; return ok({ files: this.files.filter((f) => f.appProperties?.kosinCert === role).map(({ data, ...f }) => f) }); }
+    if (p === '/drive/v3/files' && m === 'GET') { const role = u.searchParams.get('q').match(/value='([^']*)'/)[1]; return ok({ files: this.files.filter((f) => f.appProperties?.kosinCert === role && !f.trashed).map(({ data, ...f }) => f) }); }
     if (p === '/drive/v3/files') { const f = { id: `f${++this.n}`, ...q.postDataJSON() }; this.files.push(f); return ok({ id: f.id }); }
     if (p.startsWith('/drive/v3/files/')) {
       const f = this.files.find((x) => x.id === p.split('/')[4]);
