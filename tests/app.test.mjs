@@ -601,7 +601,7 @@ test('발급한 뒤 다른 방법을 더 요구하는 경우: 게시판, 이메�
   }
   // 게시판으로 신청했다가 이메일로 바꾼 경우: 이메일을 보낸 뒤 게시판 요청을 취소하면 할 일이 남지 않음
   const r = g.ledger[4]; r[9] = '이메일, 게시판'; r[10] = '이메일: hong@example.com\n게시판'; r[11] = '일부 발송'; r[13] = '2027-01-01 10:00 이메일'; await page.click('[data-tab=inbox]'); await page.click('[data-tab=ledger]'); await page.waitForFunction(() => /게시판 완료/.test(document.getElementById('ledgerRows').textContent) && !document.body.style.cursor);
-  await page.click(`#ledgerRows tr:has-text("${r[0]}") >> text=다시 발급·보내기`); assert.match(await page.textContent('#doneList .ways'), /이메일: 2027-01-01 보냄.*게시판: 아직 안 올림/); if (OUT) await page.screenshot({ path: `${OUT}/ways.png` }); await page.click('#doneList >> text=게시판 요청 취소'); await idle(page, /발급대장을 고쳤습니다/);
+  await page.click(`#ledgerRows tr:has-text("${r[0]}") >> text=다시 발급·보내기`); assert.match(await page.textContent('#doneList .ways'), /이메일: 2027-01-01 보냄.*게시판: 아직 안 올림/); if (OUT) await page.screenshot({ path: `${OUT}/done-ways.png` }); await page.click('#doneList >> text=게시판 요청 취소'); await idle(page, /발급대장을 고쳤습니다/);
   assert.equal(g.ledger[4][9], '이메일'); assert.equal(g.ledger[4][11], '발송'); assert.doesNotMatch(await page.textContent('#ledgerRows'), /게시판 완료/);
   assert.deepEqual(errors, []); await ctx.close();
 });
