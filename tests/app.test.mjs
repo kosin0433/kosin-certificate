@@ -562,3 +562,22 @@ test('A4 용지에 찍어 스캔한 직인을 찾아 잘라내고 실제 크기�
   await page.click('#churchTurn'); await page.waitForSelector('#turnDialog[open]'); assert.ok(Math.abs(Number(await page.inputValue('#turnDeg')) - 3) < 0.5); await shut(); // 돌리기 전 그림에서
   assert.deepEqual(errors, []); await ctx.close();
 });
+
+test('기부금영수증용 소속증명서는 법인설립허가증을 메일에 같이 보낼 수 있음', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page);
+  const permit = (body) => page.setInputFiles('#filePermit', { name: 'scan.pdf', mimeType: 'application/pdf', buffer: Buffer.from(`%PDF-1.4 ${body}`) });
+  const issue = async (purpose) => { await page.click('[data-tab=make]'); if (await page.$('#result button')) await page.click('#reset'); await idle(page, /^/); await page.fill('#applyText', APPLY.replace('은행 제출', purpose).replace('소속, 대표자', '소속')); await page.click('#readApply'); await page.click('.hit >> nth=0'); await page.click('#approve'); await idle(page, /1건을 발급/); await page.click('text=이메일 보내기'); await page.waitForSelector('#mailDialog[open]'); };
+  const body = (i) => g.mails[i]; const has = (i) => body(i).includes(encodeURIComponent('법인설립허가증.pdf'));
+  // 아직 올리지 않았으면 고를 수 없고 까닭을 알려 줌
+  await issue('기부금영수증'); assert.ok(await page.isDisabled('#mailPermit')); assert.match(await page.textContent('#mailPermitNote'), /먼저 올리면/); await page.click('#mailDialog button[value=cancel]');
+  await page.click('[data-tab=settings]'); await permit('old'); await idle(page, /법인설립허가증을 저장/); await permit('new'); await page.waitForFunction(() => /올린 파일입니다/.test(document.getElementById('statePermit').textContent) && !document.body.style.cursor);
+  const kept = g.files.filter((f) => f.appProperties?.kosinCert === 'permit'); assert.equal(kept.length, 1); assert.match(kept[0].data.toString(), /new/); // 새것을 올리면 바뀜
+  await issue('기부금영수증'); assert.ok(await page.isChecked('#mailPermit')); assert.match(await page.textContent('#mailFiles'), /법인설립허가증/); if (OUT) await page.screenshot({ path: `${OUT}/permit-mail.png` });
+  await page.click('#mailSend'); await idle(page, /보냈습니다/); assert.ok(has(0)); assert.ok(body(0).includes(Buffer.from('%PDF-1.4 new').toString('base64'))); assert.equal(body(0).match(/Content-Disposition: attachment/g).length, 2); assert.match(g.ledger.at(-1).join('|'), /법인설립허가증 함께/); assert.equal(g.ledger.at(-1)[11], '발송');
+  // 다른 용도에서는 꺼져 있고, 고르면 들어감. 해가 지난 허가증이면 알려 줌
+  kept[0].modifiedTime = '2020-03-02T01:00:00.000Z'; await page.reload(); await page.waitForSelector('#sheet svg'); await page.click('#login'); await idle(page, /^$/); await page.waitForFunction(() => /새 허가증인지/.test(document.getElementById('statePermit').textContent));
+  await issue('은행 제출'); assert.ok(!(await page.isChecked('#mailPermit'))); assert.match(await page.textContent('#mailPermitNote'), /2020\.03\.02에 올린 .*새 허가증인지/); await page.click('#mailSend'); await idle(page, /보냈습니다/); assert.ok(!has(1));
+  await page.click('text=이메일 보내기'); await page.click('#mailPermit'); g.files = g.files.filter((f) => f.id !== kept[0].id); await page.click('#mailSend'); await page.waitForFunction(() => /가져오지 못해 메일을 보내지 않았/.test(document.getElementById('mailError').textContent)); assert.equal(g.mails.length, 2); // 못 붙이면 보내지 않음
+  await page.click('#mailDialog button[value=cancel]'); await page.click('[data-tab=settings]'); if (OUT) await page.screenshot({ path: `${OUT}/permit-set.png` });
+  assert.deepEqual(errors, []); await ctx.close();
+});

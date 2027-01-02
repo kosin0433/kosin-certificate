@@ -40,6 +40,7 @@ export class FakeGoogle {
       const meta = JSON.parse(Buffer.from(cut(a), 'latin1').toString()); const data = Buffer.from(cut(c), 'latin1');
       const id = p.split('/')[5]; let f = this.files.find((x) => x.id === id);
       if (f) Object.assign(f, meta, { data }); else { f = { id: `f${++this.n}`, ...meta, data }; f.webViewLink = `https://drive.google.com/file/d/${f.id}/view`; this.files.push(f); }
+      f.modifiedTime = new Date().toISOString();
       return ok({ id: f.id, name: f.name, webViewLink: f.webViewLink });
     }
     if (p === '/drive/v3/files' && m === 'GET') { const role = u.searchParams.get('q').match(/value='([^']*)'/)[1]; return ok({ files: this.files.filter((f) => f.appProperties?.kosinCert === role).map(({ data, ...f }) => f) }); }
@@ -47,6 +48,7 @@ export class FakeGoogle {
     if (p.startsWith('/drive/v3/files/')) {
       const f = this.files.find((x) => x.id === p.split('/')[4]);
       if (m === 'PATCH') { Object.assign(f, q.postDataJSON()); return ok({ id: f.id }); }
+      if (!f) return bad(404, '파일이 없습니다.');
       return route.fulfill({ body: f.data, contentType: 'application/octet-stream' });
     }
     if (p.endsWith(':batchUpdate') && !p.includes('/values')) {

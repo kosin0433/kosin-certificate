@@ -547,7 +547,7 @@ function drawResult() {
     el('ul', {}, ...S.jobs.map((j) => el('li', {}, `${j.number ? `${j.number}호` : '번호 없음'} ${CERTS[j.type].file} `, ...(j.done ? [el('button', { type: 'button', textContent: 'PDF 받기', onclick: () => save(j.bytes, j.name) }), ' ', el('button', { type: 'button', textContent: '인쇄용 PDF (레터지 없음)', onclick: () => save(j.paperBytes, paperName(j.name)) })] : ['(아직 끝나지 않음)'])))),
     el('div', { className: 'actions' },
       ...(done.length ? [el('button', { type: 'button', className: paper ? 'primary' : '', textContent: '레터지 종이에 인쇄하기', onclick: () => run('', () => printJobs(done)) }),
-        el('button', { type: 'button', className: pdf ? 'primary' : '', textContent: '이메일 보내기', onclick: () => openMail({ to: S.form.methods.includes('이메일') ? S.form.email : '', church: printedChurch(S.form), files: done.map((j) => ({ name: j.name, bytes: j.bytes, uid: j.uid, number: j.number, type: j.type, full: j.full })) }) }),
+        el('button', { type: 'button', className: pdf ? 'primary' : '', textContent: '이메일 보내기', onclick: () => openMail({ to: S.form.methods.includes('이메일') ? S.form.email : '', church: printedChurch(S.form), purpose: S.form.purpose, files: done.map((j) => ({ name: j.name, bytes: j.bytes, uid: j.uid, number: j.number, type: j.type, full: j.full })) }) }),
         ...(S.form.methods.includes('우편') ? [el('button', { type: 'button', textContent: '우편 주소 라벨', onclick: () => openLabels([{ ...S.form.post, numbers: done.map((j) => j.number) }]) })] : []),
         el('button', { type: 'button', textContent: '게시판 댓글 문구 복사', onclick: () => run('', async () => { await navigator.clipboard.writeText(text); return '댓글 문구를 복사했습니다.'; }) })] : [])),
     ...(done.length ? [el('p', { className: 'hint', textContent: '인쇄할 때는 용지 A4, 배율 100%(기본값)로 두세요. 레터지 종이에 맞는 실제 크기로 나옵니다.' })] : []));
@@ -561,30 +561,40 @@ function reset() {
 
 // ---------------------------------------------------------------- 이메일
 let mail = null;
+const permitOld = () => S.permit && when(S.permit.modifiedTime).slice(0, 4) < stamp().slice(0, 4);
+const permitText = () => `${when(S.permit.modifiedTime).slice(0, 10).replaceAll('-', '.')}에 올린 파일${permitOld() ? '입니다. 해가 바뀌었으니 새 허가증인지 확인해 주세요.' : '입니다.'}`;
+const listFiles = () => { $('mailFiles').textContent = [...mail.files.map((f) => f.name), ...($('mailPermit').checked ? ['법인설립허가증'] : [])].join(', '); };
 function openMail(m) {
   mail = m;
+  // 기부금영수증용 소속증명서에는 미리 체크해 둡니다. 보내기 전에 끌 수 있습니다.
+  $('mailPermit').disabled = !S.permit; $('mailPermit').checked = Boolean(S.permit) && /기부/.test(m.purpose || '') && m.files.some((f) => f.type === '소속');
+  $('mailPermitNote').textContent = S.permit ? permitText() : '설정의 「자료 넣기」에서 법인설립허가증을 먼저 올리면 고를 수 있습니다.'; $('mailPermitNote').className = permitOld() ? 'warn' : 'hint';
   const fill = (s) => s.replaceAll('{교회명}', withoutDenom(m.church)).replaceAll('{종류}', m.files.map((f) => CERTS[f.type].file).join(', ')).replaceAll('{번호}', m.files.map((f) => `${f.number}호`).join(', '));
   $('mailTo').value = (m.to || '').trim(); $('mailSubject').value = fill(S.settings.메일제목).trim(); $('mailBody').value = fill(S.settings.메일본문);
-  $('mailFiles').textContent = m.files.map((f) => f.name).join(', '); $('mailWarn').hidden = !m.files.some((f) => f.full); $('mailError').textContent = '';
+  listFiles(); $('mailWarn').hidden = !m.files.some((f) => f.full); $('mailError').textContent = '';
   $('mailSend').disabled = false; labelSend(); $('mailDialog').showModal();
 }
 const labelSend = () => { const to = $('mailTo').value.trim(); $('mailSend').textContent = validEmail(to) ? `${to} 로 보내기` : '보내기'; };
+/** 보낼 때 드라이브에서 지금 올려 둔 것을 받습니다. */
+async function permitFile() {
+  try { const a = await readAsset(await G.download(S.permit.id)); return { ...a, name: `법인설립허가증.${{ 'application/pdf': 'pdf', 'image/png': 'png' }[a.mime] || 'jpg'}` }; } catch (e) { throw new Error(`법인설립허가증을 가져오지 못해 메일을 보내지 않았습니다. ${e.message}`); }
+}
 async function send() {
   const to = $('mailTo').value.trim();
-  const m = mail;
+  const m = mail; const permit = $('mailPermit').checked;
   $('mailError').textContent = '';
   if (!validEmail(to)) { $('mailError').textContent = '이메일 주소를 확인해 주세요. 한 번에 한 곳으로만 보냅니다.'; return; }
   $('mailSend').disabled = true;
   try {
     if (!G.canMail()) await G.allowMail();
-    await sendMail({ to, subject: $('mailSubject').value, body: $('mailBody').value, files: m.files });
+    await sendMail({ to, subject: $('mailSubject').value, body: $('mailBody').value, files: permit ? [...m.files, await permitFile()] : m.files });
   } catch (e) {
     $('mailError').textContent = e.status === 0 ? '인터넷이 끊겨 보냈는지 알 수 없습니다. 지메일 보낸편지함을 먼저 확인해 주세요.' : e.message;
     $('mailSend').disabled = false; return;
   }
   $('mailDialog').close();
   await run('발송 기록을 남기는 중입니다.', async () => {
-    try { for (const f of m.files) await S.ledger.update(f.uid, sentChange(stamp(), '이메일', to)); } catch (e) { throw new Error(`메일은 보냈지만 발급대장에 적지 못했습니다. 다시 보내지 마세요. (${e.message})`); }
+    try { for (const f of m.files) await S.ledger.update(f.uid, sentChange(stamp(), '이메일', permit ? `${to} (법인설립허가증 함께)` : to)); } catch (e) { throw new Error(`메일은 보냈지만 발급대장에 적지 못했습니다. 다시 보내지 마세요. (${e.message})`); }
     if (!$('tab-ledger').hidden) await loadRows();
     return `${to} 로 보냈습니다.`;
   });
@@ -690,7 +700,7 @@ const mailRow = (r) => run('PDF를 가져오는 중입니다.', async () => {
   const f = await G.findByRole(`cert-${r.처리ID}`);
   if (!f) throw new Error('드라이브에서 이 증명서 파일을 찾지 못했습니다.');
   const bytes = new Uint8Array(await (await G.download(f.id)).arrayBuffer());
-  openMail({ to: emailOf(r), church: r.교회명 || r.성명, files: [{ name: f.name, bytes, uid: r.처리ID, number: r.발급번호, type: r.종류 }] });
+  openMail({ to: emailOf(r), church: r.교회명 || r.성명, purpose: r.용도, files: [{ name: f.name, bytes, uid: r.처리ID, number: r.발급번호, type: r.종류 }] });
   return r.비고.includes('전체 번호') ? '드라이브에 둔 파일이라 주민등록번호가 가려져 있습니다.' : '';
 });
 
@@ -863,6 +873,12 @@ async function saveTurn() {
   const { raw, bitmap, keep } = turning; const d = Number($('turnDeg').value); $('turnSave').disabled = true;
   try { const text = await keep(d ? await rotate(bitmap, d, raw.mm) : raw, raw); $('turnDialog').close(); notice(text); } catch (e) { $('turnError').textContent = `저장하지 못했습니다. ${e.message}`; } finally { $('turnSave').disabled = false; }
 }
+async function pickPermit(file) {
+  if (!G.signedIn()) throw new Error('먼저 구글 로그인을 해 주세요. 법인설립허가증은 드라이브에 저장해 둡니다.');
+  const a = await readAsset(file); if (a.bytes.length > 5e6) throw new Error('파일이 5MB보다 큽니다. 해상도를 낮춰 다시 스캔해 주세요.');
+  const f = await G.saveAsset('permit', '법인설립허가증(웹)', new Blob([a.bytes], { type: a.mime })); S.permit = { id: f.id, modifiedTime: new Date().toISOString() }; drawState();
+  return '법인설립허가증을 저장했습니다. 메일을 보낼 때 같이 보내기를 고를 수 있습니다.';
+}
 async function pickAddress(file) {
   const book = await parseAddressBook(file);
   if (!book.length) throw new Error('주소록에서 교회를 찾지 못했습니다.');
@@ -882,6 +898,7 @@ function drawState() {
   $('ledgerCreate').hidden = !G.signedIn() || Boolean(S.ledger);
   for (const [r, [id]] of Object.entries(ASSETS)) $(`state${id}`).textContent = S.images[r] ? '들어 있습니다.' : '아직 없습니다.';
   $('sealTurn').hidden = !S.images.seal;
+  $('statePermit').textContent = S.permit ? permitText() : '아직 없습니다.'; $('statePermit').className = permitOld() ? 'warn' : 'hint';
   $('stateAddress').textContent = S.book.length ? `교회 ${S.book.length}곳 (${S.bookName || ''})` : '아직 없습니다.';
   $('ledgerLink').hidden = !S.ledger; if (S.ledger) $('ledgerLink').href = S.ledger.url;
 }
@@ -899,6 +916,7 @@ async function loadAll() {
   S.ledger = await Ledger.open();
   if (S.ledger) S.settings = await S.ledger.settings();
   for (const role of Object.keys(ASSETS)) { const f = await G.findByRole(role); if (f) S.images[role] = await readAsset(await G.download(f.id)); }
+  S.permit = await G.findByRole('permit');
   const a = await G.findByRole('address');
   if (a) { const j = JSON.parse(await (await G.download(a.id)).text()); S.book = j.book; S.bookName = j.name; }
   await Seals.load();
@@ -956,6 +974,7 @@ for (const [role, [id]] of Object.entries(ASSETS)) $(`file${id}`).onchange = (e)
 $('sealTurn').onclick = turnPresident; $('turnSave').onclick = saveTurn; $('turnDeg').oninput = drawTurn;
 $('turnLess').onclick = () => setTurn(Number($('turnDeg').value) - 0.1); $('turnMore').onclick = () => setTurn(Number($('turnDeg').value) + 0.1); $('turnZero').onclick = () => setTurn(0); $('turnAuto').onclick = () => { const d = measureTilt(turning.bitmap); setTurn(d); $('turnError').textContent = d ? '' : '기울기를 재지 못했거나 이미 바릅니다. 손으로 맞춰 주세요.'; };
 $('fileSeals').onchange = (e) => e.target.files[0] && run('교회 직인을 읽는 중입니다.', () => pickSeals(e.target.files[0]));
+$('filePermit').onchange = (e) => e.target.files[0] && run('법인설립허가증을 저장하는 중입니다.', () => pickPermit(e.target.files[0])); $('mailPermit').onchange = listFiles;
 $('fileAddress').onchange = (e) => e.target.files[0] && run('주소록을 읽는 중입니다.', () => pickAddress(e.target.files[0]));
 $('mailTo').oninput = labelSend; $('mailSend').onclick = send;
 $('bookmarklet').href = bookmarklet(window.location.origin + window.location.pathname);
