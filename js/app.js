@@ -715,7 +715,8 @@ const issuedFor = (source) => (source ? S.rows.filter((r) => Inbox.postKey(r.신
 const fromPost = (source, make) => {
   const rows = issuedFor(source); if (!rows.length) { make(); return; }
   askAgain(rows, () => { // 종류를 더 달라고 한 경우: 이미 발급한 종류는 빼고 남은 것만 골라 둡니다.
-    make(); const rest = [...S.types].filter((t) => !rows.some((r) => r.종류 === t)); if (S.form.source !== hideRrn(source) || !rest.length || rest.length === S.types.size) return;
+    make(); const rest = [...S.types].filter((t) => !rows.some((r) => r.종류 === t)); if (S.form.source !== hideRrn(source) || rest.length === S.types.size) return;
+    if (!rest.length) { notice('신청 글에 적힌 종류는 이미 모두 발급했습니다. 증명서 종류에서 더 필요한 것을 누르고, 이미 발급한 것은 한 번 눌러 빼 주세요.', true); $('types').scrollIntoView({ block: 'center' }); return; }
     S.types = new Set(rest); [S.shown] = rest; drawTypes(); drawFields(); draw(); notice(`이미 발급한 ${rows.map((r) => CERTS[r.종류]?.file || r.종류).join(', ')}는 빼고 골랐습니다. 맞는지 확인해 주세요.`);
   }, inBoard(source));
 };
