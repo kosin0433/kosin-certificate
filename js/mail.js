@@ -24,7 +24,7 @@ export function buildMime({ to, subject, body, files }) {
   const out = [`To: ${to}`, `Subject: ${header(subject)}`, 'MIME-Version: 1.0', `Content-Type: multipart/mixed; boundary="${B}"`, '',
     `--${B}`, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', fold(b64(utf8(body)))];
   for (const f of files) {
-    out.push(`--${B}`, 'Content-Type: application/pdf', `Content-Disposition: attachment; filename*=UTF-8''${encodeURIComponent(f.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`,
+    out.push(`--${B}`, `Content-Type: ${f.mime || 'application/pdf'}`, `Content-Disposition: attachment; filename*=UTF-8''${encodeURIComponent(f.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`,
       'Content-Transfer-Encoding: base64', '', fold(b64(f.bytes)));
   }
   out.push(`--${B}--`, '');

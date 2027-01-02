@@ -76,6 +76,7 @@
     <p class="hint">로그인한 상태에서 넣으면 구글 드라이브에 저장되어 다음부터 다시 넣지 않아도 됩니다.</p>
     <label>레터지 (PNG, JPG 권장) <input type="file" id="fileLetterhead" accept=".png,.jpg,.jpeg,.pdf"></label><p id="stateLetterhead" class="hint"></p>
     <label>총회장 직인 (A4 용지에 찍어 스캔한 JPG, PNG, PDF 또는 직인만 든 그림) <input type="file" id="fileSeal" accept=".png,.jpg,.jpeg,.pdf"></label><p id="stateSeal" class="hint"></p><button type="button" id="sealTurn" hidden>직인 기울기 바로잡기</button>
+    <label>법인설립허가증 (PDF, JPG, PNG. 해마다 새것을 올리면 앞의 것과 바뀝니다) <input type="file" id="filePermit" accept=".pdf,.png,.jpg,.jpeg"></label><p id="statePermit" class="hint"></p>
     <label>주소록 (웹교회관리에서 받은 파일) <input type="file" id="fileAddress" accept=".xls,.xlsx,.csv"></label><p id="stateAddress" class="hint"></p>
     <label>교회 직인 모음 (교회직인.json) <input type="file" id="fileSeals" accept=".json"></label><p id="stateSeals" class="hint"></p>
   </section>
@@ -134,6 +135,7 @@
     <label>받는 사람 <input id="mailTo" type="email" autocomplete="off"></label>
     <label>제목 <input id="mailSubject"></label>
     <label>내용 <textarea id="mailBody" rows="8"></textarea></label>
+    <label class="check"><input type="checkbox" id="mailPermit"> 법인설립허가증 같이 보내기</label><p id="mailPermitNote" class="hint"></p>
     <p class="hint">첨부: <span id="mailFiles"></span></p>
     <p id="mailWarn" class="warn" hidden>전체 주민등록번호가 들어 있는 파일입니다. 받는 주소를 한 번 더 확인해 주세요.</p>
     <p id="mailError" class="warn" role="alert"></p>
