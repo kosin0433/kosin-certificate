@@ -119,7 +119,7 @@ function unlocker(id, done) {
   const pw = el('input', { type: 'password', id, autocomplete: 'off' });
   const go = () => run('보관함을 여는 중입니다.', async () => { const v = pw.value; pw.value = ''; await Vault.unlock(v); S.form.rrnKey = ''; S.fullKey = ''; drawVault(); draw(); done?.(); return '보관함을 열었습니다. 이 창을 닫을 때까지 열려 있습니다.'; });
   pw.onkeydown = (e) => { if (e.key === 'Enter') go(); };
-  return el('div', { className: 'actions' }, el('label', {}, '보관함 비밀번호', pw), el('button', { type: 'button', textContent: '열기', onclick: go }));
+  return el('div', { className: 'unlock' }, el('label', {}, '보관함 비밀번호', pw), el('button', { type: 'button', textContent: '열기', onclick: go }));
 }
 /** 「전체 번호로 발급」을 켰을 때 그 한 사람의 뒷자리를 찾습니다. 이름, 생년월일, 교회가 모두 같은 한 명일 때만 저절로 채우고, 아니면 고르게 합니다. */
 function recallFull() {

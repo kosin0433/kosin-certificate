@@ -362,11 +362,13 @@ test('전체 번호는 암호화한 보관함에만 저장하고, 뒷자리를 �
   // 새로 연 창: 비밀번호를 넣어야 불러옴
   await page.reload(); await page.click('#login'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor);
   // 생년월일이 없는 신청: 보관함이 잠겨 있으면 그 자리에서 열어 예전 대장에서 채움
-  await page.click('[data-tab=make]'); await page.fill('#applyText', '교회명 : 시험교회\n노회명 : 가나노회\n대표자성명 : 김옛 목사\n신청증명서 : 소속'); await page.click('#readApply'); await page.waitForSelector('#vaultPw3');
+  const level = (id) => page.evaluate((x) => { const i = document.getElementById(x); const [a, b] = [i, i.closest('.unlock').querySelector('button')].map((e) => e.getBoundingClientRect()); return Math.abs(a.top - b.top) < 1 && Math.abs(a.bottom - b.bottom) < 1 && b.left > a.right; }, id);
+  await page.click('[data-tab=settings]'); assert.ok(await level('vaultPw2')); // 비밀번호 칸과 「열기」가 나란함
+  await page.click('[data-tab=make]'); await page.fill('#applyText', '교회명 : 시험교회\n노회명 : 가나노회\n대표자성명 : 김옛 목사\n신청증명서 : 소속'); await page.click('#readApply'); await page.waitForSelector('#vaultPw3'); assert.ok(await level('vaultPw3'));
   assert.match(await page.textContent('#rrnHint'), /생년월일이 없고.*보관함을 열면/); await page.fill('#vaultPw3', pw); await page.press('#vaultPw3', 'Enter');
   await page.waitForFunction(() => document.querySelector('[name=rrn]').value === '7001011' && /보관함\(시험\) 기록/.test(document.getElementById('rrnHint').textContent));
   await page.click('[data-tab=settings]'); await page.click('#vaultPanel >> text=잠그기');
-  await fill(page); await page.check('#useFull'); await page.fill('#vaultPw', 'wrong-pass'); await page.press('#vaultPw', 'Enter'); await idle(page, /맞지 않습니다/);
+  await fill(page); await page.check('#useFull'); assert.ok(await level('vaultPw')); await page.fill('#vaultPw', 'wrong-pass'); await page.press('#vaultPw', 'Enter'); await idle(page, /맞지 않습니다/);
   await page.fill('#vaultPw', pw); await page.press('#vaultPw', 'Enter');
   const back = (v) => page.waitForFunction((x) => document.getElementById('rrnFull').value === x, v);
   await back('1234567'); if (OUT) await page.screenshot({ path: `${OUT}/vault.png`, fullPage: true });
