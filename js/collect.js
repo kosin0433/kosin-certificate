@@ -20,15 +20,23 @@ export function collect(w, O, asked) {
     const all = [...d.querySelectorAll('.et_vars,.extraVars,.xe_content,.document_content,.read_body')].filter((e) => !e.closest('.fdb_lst,.feedback,.comment,#comment,[class*=comment_]'));
     return all.filter((e) => !all.some((o) => o !== e && o.contains(e))).map(text).join('\n').replace(/[ \t]*\n\s*/g, '\n').trim();
   };
+  /** 글 머리에 적힌 작성 날짜와 시각. 댓글이나 아래 목록의 날짜는 보지 않습니다. 없으면 빈 값 */
+  const moment = (t) => { const m = t.match(/(\d{4})[.\-/년]\s*(\d{1,2})[.\-/월]\s*(\d{1,2})[.일]?\s+(오전|오후|AM|PM)?\s*(\d{1,2}):(\d{2})/i); if (!m) return ''; const two = (v) => String(v).padStart(2, '0'); const h = m[4] ? (Number(m[5]) % 12) + (/오후|PM/i.test(m[4]) ? 12 : 0) : m[5]; return `${m[1]}.${two(m[2])}.${two(m[3])} ${two(h)}:${m[6]}`; };
+  const posted = (d) => {
+    const heads = [...d.querySelectorAll('.rd_hd,.read_header,.board_read,.board_read_header')].filter((e) => !e.closest('.fdb_lst,.feedback,.comment,#comment'));
+    for (const h of heads) for (const e of h.querySelectorAll('.date,.regdate,.time,[title]')) { if (e.closest('.fdb_lst,.feedback,.comment,#comment,.bd_lst,.board_list,.xe_content,.et_vars')) continue; const v = moment(e.textContent) || moment(e.getAttribute('title') || ''); if (v) return v; }
+    return '';
+  };
   const srl = (h) => { const u = new URL(h, location.href); return u.origin === location.origin ? u.searchParams.get('document_srl') || (u.pathname.match(/\/(\d+)\/?$/) || [])[1] : 0; };
   const mid = new URL(location.href).searchParams.get('mid') || location.pathname.split('/')[1];
   const link = (n) => location.origin + '/' + mid + '/' + n;
   const here = srl(location.href);
   const work = async () => {
     const sel = String(getSelection());
-    const single = () => ({ type: 'kosin-apply', text: (sel.length > 20 ? sel : read(document) || document.body.innerText).slice(0, 20000), url: here ? link(here) : location.origin + location.pathname });
+    const single = () => ({ type: 'kosin-apply', text: (sel.length > 20 ? sel : read(document) || document.body.innerText).slice(0, 20000), url: here ? link(here) : location.origin + location.pathname, when: here ? posted(document) : '' });
     if (here || sel.length > 20) return send(single());
     const seen = new Set(); const d = document;
+    const day = (e) => { const t = e ? e.textContent.trim() : ''; const c = e?.getAttribute('title')?.trim() || ''; return moment(t) || moment(c) || moment(`${t} ${c}`) || t; }; // 목록에는 날짜만 보이고 시각은 숨은 설명에 있기도 함
     const rows = () => {
       const out = new Map();
       for (const a of d.querySelectorAll('.bd_lst a[href], .board_list a[href], .bd a[href], table a[href]')) {
@@ -36,36 +44,49 @@ export function collect(w, O, asked) {
         if (!n || !r || r.matches('.notice') || /#/.test(a.getAttribute('href')) || !t || seen.has(n)) continue;
         seen.add(n);
         const no = r.querySelector('td.no, .no, .num, .number') || r.children[[...(r.closest('table') || r).querySelectorAll('thead th, tr:first-child th')].findIndex((h) => /^(번호|no\.?)$/i.test(h.textContent.trim()))] || [...r.children].find((c) => /^\s*\d{1,7}\s*$/.test(c.textContent) && !c.contains(a));
-        out.set(n, { url: link(n), title: t, no: (no ? no.textContent : '').replace(/\D/g, '').slice(0, 7), when: (r.querySelector('.time,.date,.regdate') || { textContent: '' }).textContent.trim(), replied: !!r.querySelector('.replyNum,.replyAndTrackback,.cmt,.comment') });
+        out.set(n, { url: link(n), title: t, no: (no ? no.textContent : '').replace(/\D/g, '').slice(0, 7), when: day(r.querySelector('.time,.date,.regdate')), replied: !!r.querySelector('.replyNum,.replyAndTrackback,.cmt,.comment') });
       }
       return [...out.values()];
     };
     const list = rows();
     if (!list.length) return send(single());
     send({ type: 'kosin-list', items: list });
-    off?.(); let on = true; let busy = false;
+    off?.(); let on = true; let job = null; let turn = Promise.resolve();
     const order = (e) => {
-      if (e.origin !== O || e.source !== w || e.data?.type !== 'kosin-read' || busy) return;
-      const want = new Set(e.data.urls); busy = true;
-      fetchSome(list.filter((x) => want.has(x.url)).slice(0, MOST), () => on && !w.closed).finally(() => { busy = false; });
+      if (e.origin !== O || e.source !== w) return;
+      // 증명서 창이 1초마다 보내는 신호. 이 창이 뒤에 있으면 브라우저가 시계를 늦추므로 이 신호로도 쉬는 시간을 잽니다.
+      if (e.data?.type === 'kosin-tick') { wake(); send({ type: 'kosin-alive', id: job?.id }); return; }
+      if (e.data?.type === 'kosin-stop') { job?.halt.abort(); wake(); return; }
+      if (e.data?.type !== 'kosin-read') return;
+      job?.halt.abort(); wake(); // 새로 읽으라고 하면 앞의 것은 그만둡니다.
+      const want = new Set(e.data.urls); const me = { id: e.data.id, halt: new AbortController() }; job = me;
+      turn = turn.then(() => fetchSome(list.filter((x) => want.has(x.url)).slice(0, MOST), me, () => on && !w.closed && !me.halt.signal.aborted)).catch(() => {}).then(() => { if (job === me) job = null; });
     };
-    addEventListener('message', order); off = () => { on = false; removeEventListener('message', order); };
+    const hold = (e) => { if (job && !w.closed && !job.halt.signal.aborted) e.preventDefault(); }; // 읽는 도중에 이 창을 닫거나 다른 글을 열면 브라우저가 한 번 더 물어봄
+    addEventListener('message', order); addEventListener('beforeunload', hold);
+    off = () => { on = false; job?.halt.abort(); removeEventListener('message', order); removeEventListener('beforeunload', hold); };
   };
-  const fetchSome = async (todo, alive) => {
-    let blank = 0; let stopped = ''; const tell = (items, left) => send({ type: 'kosin-posts', items, left, stopped });
+  let wake = () => {};
+  const rest = (until, alive) => new Promise((k) => {
+    const see = () => { if (alive() && Date.now() < until) return; clearTimeout(t); wake = () => {}; k(); };
+    const t = setTimeout(k, Math.max(0, until - Date.now())); wake = see;
+  });
+  const fetchSome = async (todo, { id, halt }, alive) => {
+    let blank = 0; let stopped = ''; const tell = (items, left) => send({ type: 'kosin-posts', id, items, left, stopped });
     if (!todo.length) { tell([], 0); return; }
     for (const [i, x] of todo.entries()) {
-      const rest = last + PAUSE - Date.now(); if (rest > 0) await new Promise((k) => { setTimeout(k, rest); });
+      if (last + PAUSE > Date.now()) await rest(last + PAUSE, alive);
       if (!alive()) return;
-      let t = '';
-      try { t = read(await get(x.url)); } catch (e) { stopped = e.message; } finally { last = Date.now(); }
+      let t = ''; let at = '';
+      try { const d = await get(x.url, halt.signal); t = read(d); at = posted(d); } catch (e) { stopped = e.message; } finally { last = Date.now(); }
+      if (!alive()) return;
       blank = t ? 0 : blank + 1; if (!stopped && blank > 1) stopped = '빈 화면'; // 막는 화면일 수 있음
-      tell([{ ...x, text: t }], todo.length - i - 1);
+      tell([{ ...x, text: t, when: at || x.when }], todo.length - i - 1);
       if (stopped) return;
     }
   };
-  const get = async (u) => {
-    const q = await fetch(u, { credentials: 'same-origin', signal: AbortSignal.timeout(20000) }).catch(() => { throw new Error('연결 안 됨'); });
+  const get = async (u, halt) => {
+    const q = await fetch(u, { credentials: 'same-origin', signal: AbortSignal.any([halt, AbortSignal.timeout(20000)]) }).catch(() => { throw new Error('연결 안 됨'); });
     if (!q.ok) throw new Error(`오류 ${q.status}`);
     return new DOMParser().parseFromString(await q.text(), 'text/html');
   };

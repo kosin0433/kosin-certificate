@@ -70,7 +70,7 @@ export function bookmarklet(appUrl) {
 }
 
 /** 내용은 주소(URL)에 싣지 않고 창 사이로만 받습니다. 보낸 곳이 등록된 홈페이지일 때만 씁니다. */
-export function listen(onApply, onList, onPosts) {
+export function listen(onApply, onList, onPosts, onAlive) {
   const ready = () => {
     if (!location.hash.startsWith('#receive') || !window.opener) return;
     history.replaceState(null, '', location.pathname);
@@ -78,16 +78,17 @@ export function listen(onApply, onList, onPosts) {
   };
   window.addEventListener('message', (e) => {
     if (!CONFIG.boardOrigins.includes(e.origin) || e.source !== window.opener) return;
+    if (e.data?.type === 'kosin-alive') { onAlive(); return; }
     if (['kosin-list', 'kosin-posts'].includes(e.data?.type) && Array.isArray(e.data.items)) {
       const s = (v, n) => String(v || '').slice(0, n); const { source, origin } = e;
       const items = e.data.items.slice(0, 100).map((x) => ({ kind: '게시판', text: hideRrn(s(x?.text, 20000)), source: s(x?.url, 300), title: s(x?.title, 100), no: s(x?.no, 7).replace(/\D/g, ''), when: s(x?.when, 40), replied: Boolean(x?.replied) })).filter((x) => CONFIG.boardOrigins.some((o) => x.source.startsWith(`${o}/`)));
-      if (e.data.type === 'kosin-posts') onPosts(items, { left: Number(e.data.left) || 0, stopped: s(e.data.stopped, 40) });
+      if (e.data.type === 'kosin-posts') onPosts(items, { left: Number(e.data.left) || 0, stopped: s(e.data.stopped, 40), id: e.data.id });
       // 예전 북마크는 목록에서 글까지 모두 읽어 보내며, 번호가 없습니다.
-      else onList(items, { old: e.data.items.some((x) => x?.text !== undefined), open: () => !source.closed, ask: (urls) => source.postMessage({ type: 'kosin-read', urls }, origin) });
+      else onList(items, { old: e.data.items.some((x) => x?.text !== undefined), open: () => !source.closed, tell: (type, more) => source.postMessage({ type, ...more }, origin) });
       return;
     }
     if (e.data?.type !== 'kosin-apply' || typeof e.data.text !== 'string') return;
-    onApply(e.data.text.slice(0, 20000), String(e.data.url || '').slice(0, 300));
+    onApply(e.data.text.slice(0, 20000), String(e.data.url || '').slice(0, 300), String(e.data.when || '').slice(0, 40));
   });
   window.addEventListener('hashchange', ready);
   ready();

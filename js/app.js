@@ -392,10 +392,10 @@ async function draw() {
 }
 
 // ---------------------------------------------------------------- 신청 글
-function fillFrom(raw, url = '') {
+function fillFrom(raw, url = '', at = '') {
   if (locked()) { notice('지금 쓰던 증명서를 마치고 「새로 쓰기」를 누른 다음 신청 글을 가져와 주세요.', true); return; }
   const a = parseApplication(raw);
-  $('applyText').value = a.text;
+  $('applyText').value = a.text; $('applyWhen').textContent = at;
   S.form = { ...blankForm(), source: hideRrn(url) };
   for (const k of ['church', 'presbytery', 'name', 'churchAddr', 'addr', 'role', 'rrn', 'purpose', 'email', 'fax']) if (a[k]) S.form[k] = a[k];
   S.form.rrnAuto = S.form.rrn?.length === 6; S.form.rrn = rrnOrOne(S.form.rrn);
@@ -556,7 +556,7 @@ function reset() {
   if (S.jobs.some((j) => !j.done) && S.jobs.length) { notice('아직 끝나지 않은 발급이 있습니다. 「이어서 발급」을 먼저 눌러 주세요.', true); return; }
   S.jobs = []; S.form = blankForm(); S.types = new Set(['소속']); S.shown = '소속'; $('certNo').value = '';
   if (S.ledger && G.signedIn()) run('', async () => { await refreshNo(); draw(); });
-  $('applyText').value = ''; clearFull(); drawResult(); drawTypes(); drawFields(); draw(); notice('');
+  $('applyText').value = ''; $('applyWhen').textContent = ''; clearFull(); drawResult(); drawTypes(); drawFields(); draw(); notice('');
 }
 
 // ---------------------------------------------------------------- 이메일
@@ -713,6 +713,9 @@ async function loadInbox() {
   drawInbox();
 }
 const when = (v) => (/^\d{4}-\d\d-\d\dT/.test(v) && !Number.isNaN(Date.parse(v)) ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' }).format(new Date(v)) : v);
+const dots = (v) => when(v).replace(/^(\d{4})-(\d\d)-(\d\d)/, '$1.$2.$3');
+/** 증명서 만들기에 보여 줄 신청한 때 */
+const whenText = (x) => (x?.when ? `${x.manual ? '신청함에 넣은 때' : '게시판에 신청한 때'}: ${dots(x.when)}` : '');
 function drawInbox() {
   const bin = $('inboxTrash').checked; const gone = Inbox.goneCount();
   $('inboxTrashText').textContent = `휴지통 보기${Inbox.trashList().length ? ` (${Inbox.trashList().length})` : ''}`;
@@ -724,21 +727,25 @@ function drawInbox() {
     all.length ? `신청 ${all.length}건 가운데 ${list.length}건을 보여 줍니다.` : '아직 불러온 신청이 없습니다.'].join('\n');
   const b = (t, f) => el('button', { type: 'button', textContent: t, onclick: f });
   $('inboxRows').replaceChildren(...list.map((x) => el('tr', {},
-    ...[when(x.when).replace(/^(\d{4})-(\d\d)-(\d\d)/, '$1.$2.$3') + (x.manual ? ' 넣음' : ''), x.by ? `${x.kind} (${x.by})` : x.no ? `${x.kind} ${x.no}번` : x.kind, x.a.to || x.title || '', x.a.church || '', x.a.name || '', x.a.types.join(', '), x.a.methods.join(', '),
+    ...[dots(x.when) + (x.manual ? ' 넣음' : ''), x.by ? `${x.kind} (${x.by})` : x.no ? `${x.kind} ${x.no}번` : x.kind, x.a.to || x.title || '', x.a.church || '', x.a.name || '', x.a.types.join(', '), x.a.methods.join(', '),
       bin ? `${when(x.trashed).slice(5).replace('-', '.')} 지움` : !x.text ? `읽기 전${x.replied ? ' (댓글 있음)' : ''}` : `${x.done.length ? '발급 완료' : '새 신청'}${x.changed ? ` (${when(x.changed).slice(5, 10).replace('-', '.')} 내용 바뀜)` : ''}`].map((v, i) => {
-      const td = i === 7 ? el('td', {}, el('span', { className: `st ${bin || x.done.length ? 'ok' : x.text ? '' : 'wait'}`, textContent: v })) : el('td', { textContent: v }); td.dataset.name = ['받은 때', '어디서', '신청인', '교회', '성명', '증명서', '받는 방법', '상태'][i];
+      const td = i === 7 ? el('td', {}, el('span', { className: `st ${bin || x.done.length ? 'ok' : x.text ? '' : 'wait'}`, textContent: v })) : el('td', { textContent: v }); td.dataset.name = ['신청한 때', '어디서', '신청인', '교회', '성명', '증명서', '받는 방법', '상태'][i];
       if (i === 7 && x.done.length) { td.title = `${x.done.join(', ')}호`; td.className = 'done'; }
       if (i === 0) { const c = el('input', { type: 'checkbox', checked: S.picked.has(x.source), onchange: () => { if (c.checked) S.picked.add(x.source); else S.picked.delete(x.source); syncPicked(); } }); c.setAttribute('aria-label', `${x.a.church || ''} ${x.a.name || ''} 신청 고르기`); td.prepend(c); }
       return td;
     }),
-    bin ? el('td', {}, b('되돌리기', () => restoreInbox([x.source])), b('완전히 지우기', () => purgeInbox([x.source], [x.a.church, x.a.name].filter(Boolean).join(' ')))) : el('td', {}, x.text ? b('이 신청으로 만들기', () => fillFrom(x.text, x.source)) : b('글 읽어 오기', () => readPosts([x.source])), ...(x.text && !x.manual ? [b('다시 읽기', () => readPosts([x.source]))] : []), ...(x.manual ? [b('고치기', () => openManual(x))] : []), b('지우기', () => removeInbox([x.source], [x.a.church, x.a.name].filter(Boolean).join(' ')))))));
+    bin ? el('td', {}, b('되돌리기', () => restoreInbox([x.source])), b('완전히 지우기', () => purgeInbox([x.source], [x.a.church, x.a.name].filter(Boolean).join(' ')))) : el('td', {}, x.text ? b('이 신청으로 만들기', () => fillFrom(x.text, x.source, whenText(x))) : b('글 읽어 오기', () => readPosts([x.source])), ...(x.text && !x.manual ? [b('다시 읽기', () => readPosts([x.source]))] : []), ...(x.manual ? [b('고치기', () => openManual(x))] : []), b('지우기', () => removeInbox([x.source], [x.a.church, x.a.name].filter(Boolean).join(' ')))))));
   syncPicked();
 }
 /** 읽어 올 글. 고른 것 가운데 안 읽은 글이 있으면 그것만, 모두 읽은 글이면 다시 읽어 바뀐 내용을 받습니다. */
 const pickedPosts = () => { const list = Inbox.boardList().filter((x) => S.picked.has(x.source)); const fresh = list.filter((x) => !x.text); return (fresh.length ? fresh : list).map((x) => x.source); };
 function syncPicked() {
   const n = S.picked.size; const total = S.shownInbox.length; const unread = pickedPosts().length;
-  $('inboxRead').disabled = !unread || Boolean(S.reading); $('inboxRead').textContent = S.reading ? '읽는 중입니다' : unread ? `고른 글 ${Math.min(unread, READ_MOST)}건 ${inBoard(pickedPosts()[0]).text ? '다시 읽기' : '읽어 오기'}` : '고른 글 읽어 오기';
+  $('inboxRead').disabled = !unread || Boolean(S.reading); $('inboxRead').textContent = S.reading ? `읽는 중입니다 (${S.reading.n}/${S.reading.all})` : unread ? `고른 글 ${Math.min(unread, READ_MOST)}건 ${inBoard(pickedPosts()[0]).text ? '다시 읽기' : '읽어 오기'}` : '고른 글 읽어 오기';
+  if (S.reading) { // 읽는 동안은 안내 창이 다른 작업을 막음
+    const { n, all } = S.reading; $('readCount').textContent = `${all}건 가운데 ${n}건을 읽었습니다.`; $('readBar').max = all; $('readBar').value = n;
+    if (!$('readDialog').open) $('readDialog').showModal();
+  } else $('readDialog').close();
   const bin = $('inboxTrash').checked; $('inboxRead').hidden = bin; $('inboxRestore').hidden = !bin; $('inboxRestore').disabled = !n; $('inboxRestore').textContent = n ? `고른 신청 ${n}건 되돌리기` : '고른 신청 되돌리기';
   $('inboxDelete').disabled = !n; $('inboxDelete').textContent = `고른 신청 ${n ? `${n}건 ` : ''}${bin ? '완전히 지우기' : '지우기'}`;
   $('inboxPick').checked = Boolean(n) && n === total; $('inboxPick').indeterminate = n > 0 && n < total; $('inboxPick').disabled = !total;
@@ -801,8 +808,8 @@ async function saveManual() {
 }
 /** 게시판 목록에서는 제목만 옵니다. 홈페이지가 막지 않도록 내용은 고른 글만 읽습니다. */
 const saveBoard = async () => { if (G.signedIn()) try { await Inbox.syncBoard(); } catch (e) { notice(`드라이브에 저장하지 못했습니다. 「화면 새로 고침」을 눌러 주세요. ${e.message}`, true); } drawInbox(); };
-async function receiveList(items, { old, open, ask }) {
-  S.reader = { open, ask, urls: new Map(items.map((x) => [Inbox.postKey(x.source), x.source])) }; S.reading = null; $('inboxTrash').checked = false; showTab('inbox');
+async function receiveList(items, { old, open, tell }) {
+  clearInterval(S.reading?.clock); S.reader = { open, tell, urls: new Map(items.map((x) => [Inbox.postKey(x.source), x.source])) }; S.reading = null; $('inboxTrash').checked = false; showTab('inbox');
   await borrowed; if (G.signedIn()) await Inbox.syncBoard().catch(() => {}); // 드라이브의 신청함을 먼저 읽어야 이미 있거나 지운 글을 압니다
   const have = new Set(Inbox.boardList().map((x) => Inbox.postKey(x.source))); Inbox.addBoard(items);
   const now = Inbox.boardList().filter((x) => S.reader.urls.has(Inbox.postKey(x.source))); const fresh = now.filter((x) => !have.has(Inbox.postKey(x.source))).length;
@@ -810,30 +817,51 @@ async function receiveList(items, { old, open, ask }) {
   else notice([`게시판 목록에서 제목 ${now.length}건을 가져왔습니다.`, fresh ? `새 글은 ${fresh}건입니다.` : '새로 올라온 글은 없습니다.', now.some((x) => !x.text) ? '읽을 글을 체크하고 「고른 글 읽어 오기」를 눌러 주세요. 게시판 창은 닫지 말아 주세요.' : '', now.length && now.every((x) => !x.no) ? '게시판 번호는 목록에서 찾지 못했습니다.' : ''].filter(Boolean).join(' '));
   await saveBoard();
 }
+const TICK = 1000;
+/** 읽는 동안 게시판 창이 살아 있는지 1초마다 묻습니다. 대답이 없으면 기다리지 않고 멈춘 것을 알립니다. */
+function watchRead() {
+  const job = S.reading; if (!job) return;
+  const open = S.reader.open(); job.quiet += 1;
+  if (open && job.quiet <= job.limit) { S.reader.tell('kosin-tick'); return; }
+  S.reader.gone = true;
+  stopRead(`게시판 창이 ${open ? '대답하지 않아' : '닫혀서'} 읽기가 멈췄습니다.`, '게시판 목록을 다시 열고 북마크를 누른 다음 「고른 글 읽어 오기」를 눌러 주세요.');
+}
+/** 읽기를 그만둡니다. 읽은 글은 그대로 두고, 못 읽은 글은 체크해 둡니다. */
+function stopRead(why, next, error = true) {
+  const job = S.reading; if (!job) return;
+  clearInterval(job.clock); S.reading = null; if (S.reader.open()) S.reader.tell('kosin-stop');
+  for (const u of job.urls) { const x = inBoard(u); if (x && !x.text) S.picked.add(x.source); }
+  drawInbox(); saveBoard();
+  notice(`${why} ${job.all}건 가운데 ${job.n}건을 읽었습니다.${job.n < job.all ? ` ${next}` : ''}`, error);
+}
 function readPosts(sources) {
-  const can = S.reader?.open(); const urls = sources.map((u) => S.reader?.urls.get(Inbox.postKey(u))).filter(Boolean).slice(0, READ_MOST);
-  if (S.reading) { notice('앞서 고른 글을 아직 읽는 중입니다.', true); return; }
+  const can = S.reader && !S.reader.gone && S.reader.open(); const urls = sources.map((u) => S.reader?.urls.get(Inbox.postKey(u))).filter(Boolean).slice(0, READ_MOST);
+  if (S.reading) { notice('앞서 고른 글을 아직 읽는 중입니다. 멈춘 것 같으면 「읽기 취소」를 누르고 다시 읽어 주세요.', true); return; }
   if (!can || !urls.length) { notice('이 글이 보이는 게시판 목록을 열고 북마크를 다시 눌러 주세요. 그다음에 읽을 수 있습니다.', true); return; }
-  S.reading = { n: 0, all: urls.length, skipped: sources.length - urls.length }; S.reader.ask(urls); drawInbox();
+  const id = Date.now(); S.reading = { id, n: 0, all: urls.length, skipped: sources.length - urls.length, urls, quiet: 0, limit: 30, clock: setInterval(watchRead, TICK) };
+  S.reader.tell('kosin-read', { urls, id }); drawInbox();
   notice(`글 ${urls.length}건을 하나씩 천천히 읽는 중입니다. 게시판 창을 닫지 말아 주세요.`);
 }
 /** 전에 읽은 내용과 다르면 언제 바뀐 것을 알았는지 적습니다. */
 const inBoard = (url) => Inbox.boardList().find((y) => Inbox.postKey(y.source) === Inbox.postKey(url));
 const markChanged = (x) => { const was = inBoard(x.source)?.text; return was && was !== x.text ? { ...x, changed: new Date().toISOString() } : x; };
-function receivePosts(items, { left, stopped }) {
-  const got = items.filter((x) => x.text).map(markChanged); const job = S.reading || { n: 0, all: items.length + left, skipped: 0 };
+function receivePosts(items, { left, stopped, id }) {
+  const got = items.filter((x) => x.text).map(markChanged);
+  if (id && S.reading?.id !== id) { if (got.length) { Inbox.addBoard(got); saveBoard(); } return; } // 취소한 뒤에 늦게 온 글
+  const job = S.reading || { n: 0, all: items.length + left, skipped: 0 };
   job.n += got.length; job.changed = (job.changed || 0) + got.filter((x) => x.changed).length; Inbox.addBoard(got); for (const k of [...S.picked]) if (got.some((x) => Inbox.postKey(x.source) === Inbox.postKey(k))) S.picked.delete(k);
-  if (stopped || !left) S.reading = null;
+  job.quiet = 0; if (stopped || !left) { clearInterval(job.clock); S.reading = null; }
   if (stopped) notice(`홈페이지가 답하지 않아(${stopped}) 바로 멈췄습니다. ${job.n}건은 읽었습니다. 잇달아 누르지 말고 한참 뒤에 다시 해 주세요.`, true);
   else if (left) notice(`글을 천천히 읽는 중입니다. ${job.all}건 가운데 ${job.all - left}건을 마쳤습니다.`);
   else notice([`글 ${job.n}건을 읽었습니다.`, job.changed ? `${job.changed}건은 신청 내용이 바뀌어 새 내용으로 고쳤습니다.` : '', job.n < job.all ? `${job.all - job.n}건은 내용을 찾지 못했습니다.` : '', job.skipped ? `한 번에 ${READ_MOST}건까지, 지금 연 목록의 글만 읽습니다. 나머지는 잠시 뒤에 해 주세요.` : ''].filter(Boolean).join(' '), job.n < job.all);
-  drawInbox(); if (stopped || !left) saveBoard();
+  drawInbox(); saveBoard(); // 도중에 창을 닫아도 남도록 읽을 때마다 저장
 }
 /** 글 하나를 연 화면에서 누른 경우. 신청함에 있는 글이면 지금 내용으로 바꿔 둡니다. 일부만 골라 온 것이면 두지 않습니다. */
-function receiveOne(raw, url) {
+function receiveOne(raw, url, at) {
   const x = inBoard(url); const text = hideRrn(raw);
   if (x && x.text !== text && (!x.text || parseApplication(text).count >= parseApplication(x.text).count)) { Inbox.addBoard([markChanged({ ...x, text })]); if (G.signedIn()) Inbox.syncBoard().catch(() => {}); }
-  fillFrom(raw, url);
+  if (x && at && x.when !== at) { Inbox.addBoard([{ ...inBoard(url), when: at }]); if (G.signedIn()) Inbox.syncBoard().catch(() => {}); }
+  fillFrom(raw, url, whenText({ when: at || x?.when }));
 }
 
 // ---------------------------------------------------------------- 설정
@@ -979,14 +1007,16 @@ $('fileAddress').onchange = (e) => e.target.files[0] && run('주소록을 읽는
 $('mailTo').oninput = labelSend; $('mailSend').onclick = send;
 $('bookmarklet').href = bookmarklet(window.location.origin + window.location.pathname);
 $('bookmarklet').onclick = (e) => { e.preventDefault(); notice('누르지 말고 북마크 줄로 끌어다 놓아 주세요.'); };
-window.addEventListener('beforeunload', (e) => { if (S.busy || S.jobs.some((j) => !j.done) || (G.signedIn() && Inbox.unsaved())) e.preventDefault(); });
+window.addEventListener('beforeunload', (e) => { if (S.busy || S.reading || S.jobs.some((j) => !j.done) || (G.signedIn() && Inbox.unsaved())) e.preventDefault(); });
 
 syncLogin(); drawState(); drawVault(); drawSettings(); drawTypes(); drawFields(); draw();
 const borrowed = G.borrow(() => { // 다른 창에서 로그아웃함: 발급하던 중이 아니면 이 창의 자료도 지웁니다.
   if (!S.busy && S.jobs.every((j) => j.done)) { window.location.reload(); return; }
   Vault.lock(); S.keep = null; clearFull(); syncLogin(); drawState(); drawVault(); notice('다른 창에서 로그아웃했습니다. 다시 로그인해 주세요.', true);
 });
-listen(receiveOne, receiveList, receivePosts);
+listen(receiveOne, receiveList, receivePosts, () => { if (S.reading) Object.assign(S.reading, { quiet: 0, limit: 10 }); });
+$('readDialog').oncancel = (e) => e.preventDefault(); // 취소는 단추로만
+$('inboxStop').onclick = () => stopRead('읽기를 취소했습니다.', '「고른 글 읽어 오기」를 누르면 남은 글을 이어서 읽습니다.', false);
 borrowed.then((ok) => ok && !S.busy && run('', async () => {
   syncLogin(); await loadAll();
   return $('notice').textContent || '열려 있는 창의 로그인을 이어받았습니다.';

@@ -48,6 +48,7 @@ details { background: rgb(255 255 255 / .75); border: 1px solid var(--line); bor
 #fullBox, #vaultPanel { display: grid; gap: 10px; justify-items: start; } #fullBox { margin-top: 10px; } #fullBox[hidden] { display: none; } #fullBox > *, #vaultPanel > * { width: 100%; margin: 0; } #vaultPanel > button { width: auto; } #vaultBox:empty, #vaultHits:empty { display: none; } #vaultHits p { margin: 0 0 6px; } .career + button, #saveSettings { margin-top: 8px; }
 .hit { display: block; width: 100%; text-align: left; margin-top: 6px; }
 .career { display: grid; grid-template-columns: 8em 8em 1fr auto; gap: 6px; margin-top: 6px; }
+#applyWhen { margin: 10px 2px 0; color: var(--ink); font-weight: 600; } #applyWhen:empty { display: none; }
 #result:not(:empty) { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
 #result ul { margin: 6px 0 12px; padding: 0; list-style: none; } #result li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; } #result li + li { margin-top: 8px; }
 #tab-ledger, #tab-inbox { margin: 16px 20px; padding: 24px; } #ledgerQuery { max-width: 320px; }
@@ -65,7 +66,7 @@ th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--lin
 .void { color: #8b979d; text-decoration: line-through; }
 .settings { max-width: 860px; padding: 16px 20px; display: grid; gap: 16px; } .settings section { padding: 22px 24px; } .settings label { margin-top: 10px; }
 .bm { display: inline-block; padding: 7px 14px; border: 1px dashed var(--accent); border-radius: 12px; font-weight: 600; color: var(--accent); text-decoration: none; cursor: grab; }
-dialog { width: min(560px, 94vw); border: 0; border-radius: 22px; padding: 24px; color: var(--ink); background: #fff; box-shadow: 0 30px 80px rgb(0 30 90 / .4); } dialog label { margin-bottom: 10px; } #manualDialog { width: min(680px, 94vw); } #manualDialog .grid label { margin-bottom: 0; } #manualFields { margin: 14px 0; } dialog::backdrop { background: rgb(0 38 100 / .5); }
+dialog { width: min(560px, 94vw); border: 0; border-radius: 22px; padding: 24px; color: var(--ink); background: #fff; box-shadow: 0 30px 80px rgb(0 30 90 / .4); } dialog label { margin-bottom: 10px; } #manualDialog { width: min(680px, 94vw); } #manualDialog .grid label { margin-bottom: 0; } #manualFields { margin: 14px 0; } #readBar { width: 100%; height: 12px; accent-color: var(--accent); } #readCount { font-size: 17px; font-weight: 600; margin: 0 0 8px; } dialog::backdrop { background: rgb(0 38 100 / .5); }
 @media (max-width: 1000px) { /* 좁은 창에서는 메뉴가 위로 */
   body { padding-left: 0; } header { position: static; width: auto; margin: 12px 12px 0; flex-flow: row wrap; align-items: center; gap: 8px 16px; padding: 12px 14px; } h1 { max-width: none; font-size: 18px; padding: 0 4px; }
   nav { flex-flow: row wrap; gap: 2px; } nav button { padding: 8px 12px; } .login { margin: 0 0 0 auto; display: flex; align-items: center; }
