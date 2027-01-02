@@ -11,7 +11,8 @@ let account = '';
 export const configured = () => Boolean(CONFIG.clientId);
 export const signedIn = () => Boolean(token) && Date.now() < expires;
 export const currentAccount = () => account;
-export const canMail = () => signedIn() && granted.has(MAIL_SCOPE);
+/** 메일 보내기를 허락받았는지. 시간이 끝나도 허락은 남아 있습니다. */
+export const canMail = () => granted.has(MAIL_SCOPE);
 
 function loadGis() {
   if (window.google?.accounts?.oauth2) return Promise.resolve();
@@ -26,13 +27,13 @@ function loadGis() {
 /** 로그인 창이 팝업 차단에 걸리지 않도록 미리 불러 둡니다. */
 export const warmUp = () => (configured() ? loadGis() : Promise.resolve());
 
-async function requestToken(scope) {
+async function requestToken(scope, prompt) {
   await loadGis();
   const r = await new Promise((ok, no) => {
     window.google.accounts.oauth2.initTokenClient({
       client_id: CONFIG.clientId, scope, login_hint: account || undefined, callback: ok,
       error_callback: (e) => no(new Error(e.type === 'popup_closed' ? '로그인 창이 닫혔습니다.' : '로그인 창을 열지 못했습니다. 팝업 차단을 풀어 주세요.')),
-    }).requestAccessToken();
+    }).requestAccessToken(prompt === undefined ? undefined : { prompt });
   });
   if (r.error) throw new Error('구글 로그인을 마치지 못했습니다.');
   const scopes = new Set(r.scope.split(' '));
@@ -45,6 +46,20 @@ async function requestToken(scope) {
   if (before && before !== account) {
     signOut();
     throw new Error('처음과 다른 구글 계정입니다. 다시 로그인해 주세요.');
+  }
+}
+// ---- 쓰는 동안 로그인 이어 가기
+// 구글 로그인은 1시간이면 끝나고, 새로 받으려면 사용자가 무언가를 누른 때여야 합니다. 그래서 끝나기 전에 단추를 누르면 그때 새로 받습니다.
+// 이미 허락한 계정이면 구글 창이 잠깐 떴다가 저절로 닫힙니다.
+const SOON = 15 * 60 * 1000; let waitUntil = 0;
+/** 로그인했던 적이 있는 창에서 남은 시간(밀리초). 로그인한 적이 없으면 null */
+export const timeLeft = () => (account ? Math.max(0, token ? expires - Date.now() : 0) : null);
+/** 곧 끝나거나 끝났으면 새로 받습니다. 아직 시간이 남았는데 못 받은 것은 그냥 넘어갑니다. now: 남은 시간과 상관없이 받기 */
+export async function keepAlive(now = false) {
+  const left = timeLeft(); if (left === null) return;
+  if (!now && left && (left > SOON || Date.now() < waitUntil || navigator.userActivation?.isActive === false)) return;
+  try { await requestToken([...granted].filter((s) => s === FILE_SCOPE || s === MAIL_SCOPE).join(' ') || FILE_SCOPE, ''); channel?.postMessage({ type: 'renew', token, expires, account, granted: [...granted] }); } catch (e) {
+    if (now || !signedIn()) throw e; waitUntil = Date.now() + 3 * 60 * 1000;
   }
 }
 export const signIn = () => requestToken(FILE_SCOPE);
@@ -66,7 +81,8 @@ let onSignOut = null;
 channel?.addEventListener('message', ({ data }) => {
   if (data.type === 'ask' && signedIn()) channel.postMessage({ type: 'give', to: data.from, token, expires, account, granted: [...granted] });
   if (data.type === 'give' && data.to === me && borrowed && !signedIn()) { ({ token, expires, account } = data); granted = new Set(data.granted); borrowed(true); }
-  if (data.type === 'bye' && token) { forget(); onSignOut?.(); }
+  if (data.type === 'renew' && account && account === data.account && data.expires > expires) { ({ token, expires } = data); granted = new Set(data.granted); }
+  if (data.type === 'bye' && account) { forget(); onSignOut?.(); }
 });
 /** 다른 창에 로그인이 있으면 이어받고 true. 없으면 잠깐 기다렸다가 false. */
 export async function borrow(signedOut) {
