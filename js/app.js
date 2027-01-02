@@ -32,10 +32,14 @@ async function run(msg, fn) {
   S.busy = false; document.body.style.cursor = ''; syncLogin(); syncButtons();
 }
 const locked = () => S.jobs.length > 0;
+/** 로그인하기 전에는 로그인 화면만 보입니다. 로그인 시간이 끝난 때에는 적던 것을 잃지 않게 그대로 둡니다. */
+const shut = () => document.body.classList.contains('shut');
+function enter() { document.body.classList.remove('shut'); const f = S.held; S.held = null; if (f) { f(); return $('notice').textContent; } return ''; }
+function leave() { for (const d of document.querySelectorAll('dialog[open]')) d.close(); document.body.classList.add('shut'); }
 function syncButtons() {
   $('approve').disabled = S.busy || (locked() && S.jobs.every((j) => j.done));
   $('approve').textContent = locked() && !S.jobs.every((j) => j.done) ? '이어서 발급' : '승인하고 발급';
-  $('draft').disabled = S.busy; $('reset').disabled = S.busy;
+  $('gateLogin').disabled = S.busy; $('draft').disabled = S.busy; $('reset').disabled = S.busy;
   for (const e of document.querySelectorAll('.form input, .form select, .form textarea, .form .chips button, .form .hit, .form .career button, #readApply')) e.disabled = S.busy || locked();
   if (S.again?.same) $('certNo').disabled = true;
 }
@@ -118,7 +122,7 @@ function drawPick(out) {
 }
 function unlocker(id, done) {
   const pw = el('input', { type: 'password', id, autocomplete: 'off' });
-  const go = () => run('보관함을 여는 중입니다.', async () => { const v = pw.value; pw.value = ''; await Vault.unlock(v); S.form.rrnKey = ''; S.fullKey = ''; drawVault(); draw(); done?.(); return '보관함을 열었습니다. 이 창을 닫을 때까지 열려 있습니다.'; });
+  const go = () => run('보관함을 여는 중입니다.', async () => { const v = pw.value; pw.value = ''; await Vault.unlock(v); S.form.rrnKey = ''; S.fullKey = ''; drawVault(); draw(); done?.(); return '보관함을 열었습니다. 이 컴퓨터에서는 다음부터 로그인만 하면 저절로 열립니다.'; });
   pw.onkeydown = (e) => { if (e.key === 'Enter') go(); };
   return el('div', { className: 'unlock' }, el('label', {}, '보관함 비밀번호', pw), el('button', { type: 'button', textContent: '열기', onclick: go }));
 }
@@ -164,7 +168,7 @@ function drawVault() {
     box.replaceChildren(el('label', {}, '새 비밀번호 (8자 이상)', a), el('label', {}, '한 번 더', b), el('button', { type: 'button', id: 'vaultCreate', textContent: '보관함 만들기', onclick: () => run('보관함을 만드는 중입니다.', async () => {
       if (a.value.length < 8) throw new Error('비밀번호를 8자 이상으로 적어 주세요.');
       if (a.value !== b.value) throw new Error('두 비밀번호가 서로 다릅니다.');
-      await Vault.create(a.value); S.fullKey = ''; drawVault(); draw(); return '보관함을 만들었습니다. 비밀번호를 잊지 않게 따로 적어 두세요.';
+      await Vault.create(a.value); S.fullKey = ''; drawVault(); draw(); return '보관함을 만들었습니다. 이 컴퓨터에서는 로그인만 하면 저절로 열립니다. 다른 컴퓨터에서는 비밀번호가 있어야 하니 따로 적어 두세요.';
     }) }));
     return;
   }
@@ -179,7 +183,7 @@ function drawVault() {
   q.oninput = () => hits.replaceChildren(...(squash(q.value).length < 2 ? [] : Vault.list().filter((x) => x.n.includes(squash(q.value))).slice(0, 20).map((x) => el('p', {}, `${masked(x)}${x.b ? ' (전체 번호 있음)' : ''} `,
     el('button', { type: 'button', textContent: '지우기', onclick: () => window.confirm(`${masked(x)}\n이 분의 번호를 보관함에서 지울까요? 되돌릴 수 없습니다.`) && run('지우는 중입니다.', async () => { await Vault.remove(x); drawVault(); return '보관함에서 지웠습니다.'; }) })))));
   box.replaceChildren(el('label', {}, '예전 발급대장(엑셀)에서 가져오기', file), el('label', {}, '이름으로 찾아 지우기', q), hits,
-    el('button', { type: 'button', textContent: '잠그기', onclick: () => { Vault.lock(); S.fullKey = ''; drawVault(); draw(); } }));
+    el('button', { type: 'button', textContent: '잠그기', onclick: () => run('', async () => { try { await Vault.forget(); } finally { S.fullKey = ''; drawVault(); draw(); } return '보관함을 잠갔습니다. 다음에는 비밀번호를 적어야 열립니다.'; }) }), el('p', { className: 'hint', textContent: '이 컴퓨터에서는 로그인하면 저절로 열립니다. 「잠그기」를 누르면 다시 비밀번호를 묻습니다. 다른 컴퓨터에서 열거나 브라우저 기록을 지운 뒤에는 비밀번호가 필요하니 꼭 적어 두세요.' }));
 }
 // ---------------------------------------------------------------- 교회 직인
 let sealTurn = 0;
@@ -923,8 +927,9 @@ async function receiveList(items, { old, open, tell }) {
   await borrowed; if (G.signedIn()) await Inbox.syncBoard().catch(() => {}); // 드라이브의 신청함을 먼저 읽어야 이미 있거나 지운 글을 압니다
   const have = new Set(Inbox.boardList().map((x) => Inbox.postKey(x.source))); Inbox.addBoard(items);
   const now = Inbox.boardList().filter((x) => S.reader.urls.has(Inbox.postKey(x.source))); const fresh = now.filter((x) => !have.has(Inbox.postKey(x.source))).length;
-  if (old) notice('예전 북마크는 글을 한꺼번에 많이 읽어 홈페이지가 막을 수 있습니다. 예전 북마크를 지우고, 설정에서 새 북마크를 끌어다 놓아 주세요.', true);
-  else notice([`게시판 목록에서 제목 ${now.length}건을 가져왔습니다.`, fresh ? `새 글은 ${fresh}건입니다.` : '새로 올라온 글은 없습니다.', now.some((x) => !x.text) ? '읽을 글을 체크하고 「고른 글 읽어 오기」를 눌러 주세요. 게시판 창은 닫지 말아 주세요.' : '', now.length && now.every((x) => !x.no) ? '게시판 번호는 목록에서 찾지 못했습니다.' : ''].filter(Boolean).join(' '));
+  const say = () => (old ? notice('예전 북마크는 글을 한꺼번에 많이 읽어 홈페이지가 막을 수 있습니다. 예전 북마크를 지우고, 설정에서 새 북마크를 끌어다 놓아 주세요.', true)
+    : notice([`게시판 목록에서 제목 ${now.length}건을 가져왔습니다.`, fresh ? `새 글은 ${fresh}건입니다.` : '새로 올라온 글은 없습니다.', now.some((x) => !x.text) ? '읽을 글을 체크하고 「고른 글 읽어 오기」를 눌러 주세요. 게시판 창은 닫지 말아 주세요.' : '', now.length && now.every((x) => !x.no) ? '게시판 번호는 목록에서 찾지 못했습니다.' : ''].filter(Boolean).join(' ')));
+  if (shut()) { S.held = say; if (!S.busy) notice(`게시판 목록에서 제목 ${now.length}건을 가져왔습니다. 로그인하면 신청함에 보입니다.`); } else say();
   await saveBoard();
 }
 const TICK = 1000;
@@ -968,6 +973,7 @@ function receivePosts(items, { left, stopped, id }) {
 }
 /** 글 하나를 연 화면에서 누른 경우. 신청함에 있는 글이면 지금 내용으로 바꿔 둡니다. 일부만 골라 온 것이면 두지 않습니다. */
 function receiveOne(raw, url, at, post = {}) {
+  if (shut()) { S.held = () => receiveOne(raw, url, at, post); if (!S.busy) notice('신청 글을 받았습니다. 로그인하면 칸에 채웁니다.'); return; }
   const x = inBoard(url); const text = hideRrn(raw);
   if (x && x.text !== text && (!x.text || parseApplication(text).count >= parseApplication(x.text).count)) { Inbox.addBoard([markChanged({ ...x, text })]); if (G.signedIn()) Inbox.syncBoard().catch(() => {}); }
   if (x && at && x.when !== at) { Inbox.addBoard([{ ...inBoard(url), when: at }]); if (G.signedIn()) Inbox.syncBoard().catch(() => {}); }
@@ -1069,7 +1075,7 @@ const login = () => {
   if (G.signedIn()) { // 로그아웃하면 화면에 남은 자료도 지웁니다.
     G.signOut(); window.location.reload(); return;
   }
-  run('구글 로그인 창을 확인해 주세요.', async () => { await G.signIn(); notice('자료를 불러오는 중입니다.'); await loadAll(); if (!S.ledger) showTab('settings'); return ''; });
+  run('구글 로그인 창을 확인해 주세요.', async () => { await G.signIn(); notice('자료를 불러오는 중입니다.'); try { await loadAll(); } catch (e) { enter(); throw e; } if (!S.ledger) showTab('settings'); return enter(); });
 };
 
 function showTab(name, load = true) {
@@ -1083,7 +1089,7 @@ function showTab(name, load = true) {
 
 // ---------------------------------------------------------------- 시작
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => showTab(b.dataset.tab);
-$('login').onclick = login; $('readApply').onclick = () => fillFrom($('applyText').value);
+$('login').onclick = login; $('gateLogin').onclick = login; if (!G.configured()) enter(); $('readApply').onclick = () => fillFrom($('applyText').value);
 $('useFull').onchange = (e) => { $('fullBox').hidden = !e.target.checked; $('rrnFull').value = ''; S.fullKey = ''; S.fullAuto = ''; draw(); };
 $('rrnFull').oninput = () => {
   const d = $('rrnFull').value.replace(/\D/g, ''); const box = document.querySelector('[name=rrn]');
@@ -1122,13 +1128,13 @@ window.addEventListener('beforeunload', (e) => { if (S.busy || S.reading || S.jo
 syncLogin(); drawState(); drawVault(); drawSettings(); drawTypes(); drawFields(); draw();
 const borrowed = G.borrow(() => { // 다른 창에서 로그아웃함: 발급하던 중이 아니면 이 창의 자료도 지웁니다.
   if (!S.busy && S.jobs.every((j) => j.done)) { window.location.reload(); return; }
-  Vault.lock(); S.keep = null; clearFull(); syncLogin(); drawState(); drawVault(); notice('다른 창에서 로그아웃했습니다. 다시 로그인해 주세요.', true);
+  leave(); Vault.lock(); S.keep = null; clearFull(); syncLogin(); drawState(); drawVault(); notice('다른 창에서 로그아웃했습니다. 다시 로그인해 주세요.', true);
 });
 listen(receiveOne, receiveList, receivePosts, () => { if (S.reading) Object.assign(S.reading, { quiet: 0, limit: 10 }); });
 $('readDialog').oncancel = (e) => e.preventDefault(); // 취소는 단추로만
 $('inboxStop').onclick = () => stopRead('읽기를 취소했습니다.', '「고른 글 읽어 오기」를 누르면 남은 글을 이어서 읽습니다.', false);
 borrowed.then((ok) => ok && !S.busy && run('', async () => {
-  syncLogin(); await loadAll();
-  return $('notice').textContent || '열려 있는 창의 로그인을 이어받았습니다.';
+  syncLogin(); const before = $('notice').textContent; try { await loadAll(); } catch (e) { enter(); throw e; }
+  return enter() || before || '열려 있는 창의 로그인을 이어받았습니다.';
 }));
 G.warmUp().catch((e) => notice(e.message, true));
