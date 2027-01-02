@@ -26,11 +26,12 @@ const inTurn = (fn) => { const p = turn.then(fn); turn = p.catch(() => {}); retu
 const serial = (x) => Number(x.source.match(/(\d+)\D*$/)?.[1]) || 0;
 /** 게시판 글은 글 고유번호로 견줍니다. www 가 붙거나 주소 모양이 달라도 같은 글입니다. */
 export const postKey = (url) => (/^https?:/.test(url) ? `글${url.match(/(\d+)\D*$/)?.[1] || url}` : url);
+const clock = (v) => /\d:\d\d/.test(v || ''); // 날짜만 온 것이 전에 읽은 시각을 지우지 않게
 const merge = (old, add) => { // 글 하나에 한 줄. 새로 온 것이 앞의 것을 대신하고, 번호나 내용이 없으면(제목만 온 경우) 전에 읽은 것을 둡니다.
   const map = new Map(); const gone = new Set([...removed].map(postKey));
   for (const x of [...old, ...add]) {
     const k = postKey(x.source); const was = map.get(k);
-    map.set(k, was ? { ...x, source: was.source, no: x.no || was.no, text: x.text || was.text, title: x.title || was.title, when: x.when || was.when, changed: x.changed || was.changed } : x);
+    map.set(k, was ? { ...x, source: was.source, no: x.no || was.no, text: x.text || was.text, title: x.title || was.title, when: clock(x.when) || !clock(was.when) ? x.when || was.when : was.when, changed: x.changed || was.changed } : x);
   }
   return [...map.values()].filter((x) => !gone.has(postKey(x.source))).sort((a, b) => serial(b) - serial(a)); // 새 글이 위
 };

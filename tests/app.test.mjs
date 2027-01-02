@@ -273,7 +273,7 @@ test('로그인된 창이 있으면 북마크로 연 새 창도 바로 이어서
 test('게시판 목록에서 북마크를 누르면 신청 글이 모두 신청함에 들어오고, 발급하면 목록에서 빠짐', async () => {
   const { ctx, g, page, errors } = await open(); await setup(page);
   const root = `http://127.0.0.1:${server.address().port}/board_TEST`;
-  let edited = '시험교회'; const post = (i) => `<div class="rd"><table class="et_vars"><tr><th>신청인</th><td>신청${i} 목사</td></tr><tr><th>노회명</th><td>가나노회</td></tr><tr><th>교회명</th><td>${edited}</td></tr><tr><th>대표자성명</th><td>홍길동 목사</td></tr><tr><th>신청증명서</th><td>소속</td></tr><tr><th>생년월일</th><td>80.1.01</td></tr></table><div class="xe_content"><p>빨리 부탁합니다</p></div><div class="fdb_lst"><div class="xe_content">교회명 : 댓글교회</div></div></div>`;
+  let edited = '시험교회'; const post = (i) => `<div class="rd"><div class="rd_hd"><h1>신청합니다</h1>${i === '5' ? `<span title="2027.01.05 오후 3:07"><b class="date">Jan 05, 2027</b></span>` : `<span class="date m_no">2027.01.0${i} 14:2${i}</span>`}</div><table class="et_vars"><tr><th>신청인</th><td>신청${i} 목사</td></tr><tr><th>노회명</th><td>가나노회</td></tr><tr><th>교회명</th><td>${edited}</td></tr><tr><th>대표자성명</th><td>홍길동 목사</td></tr><tr><th>신청증명서</th><td>소속</td></tr><tr><th>생년월일</th><td>80.1.01</td></tr></table><div class="xe_content"><p>빨리 부탁합니다</p></div><div class="fdb_lst"><span class="date">2027.01.09 09:09</span><div class="xe_content">교회명 : 댓글교회</div></div></div>`;
   let shown = [3, 2, 1]; const list = () => `<table class="bd_lst"><tr class="notice"><td><a href="/board_TEST/900001">공지</a></td></tr>${shown.map((i) => `<tr><td class="no">${700 + i}</td><td class="title"><a href="/board_TEST/10000${i}">신청합니다 ${i}</a>${i === 3 ? '<a class="replyNum" href="/board_TEST/100003#comment">1</a>' : ''}</td><td class="time">2027.01.0${i}</td></tr>`).join('')}</table>`;
   await ctx.route(`${root}**`, (r) => { const n = r.request().url().match(/10000(\d)/)?.[1]; if (n) read.push(n); return n === '2' && bad ? r.fulfill({ status: 500 }) : r.fulfill({ contentType: 'text/html; charset=utf-8', body: n ? post(n) : list() }); });
   const code = decodeURIComponent((await page.getAttribute('#bookmarklet', 'href')).slice(11));
@@ -283,17 +283,17 @@ test('게시판 목록에서 북마크를 누르면 신청 글이 모두 신청�
   const app = await press(root); await say(app, '제목 3건을 가져왔습니다. 새 글은 3건입니다. 읽을 글을 체크'); await ready(app); assert.deepEqual(read, []); // 제목만 가져올 때는 홈페이지에 접속하지 않음
   assert.match(await app.textContent('#inboxRows tr >> nth=0'), /2027.01.03게시판 703번신청합니다 3읽기 전 \(댓글 있음\)글 읽어 오기/); if (OUT) await app.screenshot({ path: `${OUT}/inbox-unread.png` });
   await app.check('#inboxPick'); await app.click('#inboxRead'); await say(app, '오류 500\\) 바로 멈췄습니다. 1건은 읽었'); assert.deepEqual(read, ['3', '2']);
-  assert.match(await app.textContent('#inboxRows tr >> nth=0'), /2027.01.03게시판 703번신청3 목사시험교회홍길동소속새 신청/);
+  assert.match(await app.textContent('#inboxRows tr >> nth=0'), /2027.01.03 14:23게시판 703번신청3 목사시험교회홍길동소속새 신청/);
   if (OUT) await app.screenshot({ path: `${OUT}/inbox.png` });
   app.on('dialog', (d) => d.accept());
-  await app.click('#inboxRows >> text=이 신청으로 만들기 >> nth=0'); await app.click('.hit >> nth=0'); // 생년월일만 있어도 1을 넣어 발급
+  await app.click('#inboxRows >> text=이 신청으로 만들기 >> nth=0'); assert.equal(await app.textContent('#applyWhen'), '게시판에 신청한 때: 2027.01.03 14:23'); if (OUT) await app.screenshot({ path: `${OUT}/when.png` }); await app.click('.hit >> nth=0'); // 생년월일만 있어도 1을 넣어 발급
   await app.click('#approve'); await idle(app, /1건을 발급/); assert.equal(g.ledger[1][16], `${root}/100003`);
   await app.click('[data-tab=inbox]'); await app.waitForFunction(() => /발급 완료/.test(document.getElementById('inboxRows').textContent)); if (OUT) await app.screenshot({ path: `${OUT}/inbox.png` });
   // 다시 불러와도 앞의 신청이 남고 같은 글은 겹치지 않음. 창을 새로 열어도 남음
   const saved = () => JSON.parse(g.files.find((f) => f.appProperties?.kosinCert === 'inbox-board').data.toString()).map((x) => x.source.slice(-1) + (x.text ? '' : '?'));
   await app.waitForFunction(() => !document.body.style.cursor); assert.deepEqual(saved(), ['3', '2?', '1?']);
   const again = async (ids, t) => { shown = ids; bad = false; read.length = 0; const w = await press(root); await say(w, t); await ready(w); return w; };
-  const two = await again([4, 3, 2, 1], '제목 4건'); two.on('dialog', (d) => d.accept()); await two.waitForFunction(() => document.querySelectorAll('#inboxRows tr').length === 4); assert.match(await two.textContent('#inboxRows tr >> nth=1'), /발급 완료/);
+  const two = await again([4, 3, 2, 1], '제목 4건'); two.on('dialog', (d) => d.accept()); await two.waitForFunction(() => document.querySelectorAll('#inboxRows tr').length === 4); assert.match(await two.textContent('#inboxRows tr >> nth=1'), /2027.01.03 14:23.*발급 완료/); // 목록에는 날짜만 있어도 읽은 시각은 남음
   await two.check('#inboxPick'); assert.match(await two.textContent('#inboxRead'), /3건/); await two.click('#inboxRead'); await say(two, '글 3건을 읽었습니다'); assert.deepEqual(read, ['4', '2', '1']); await two.waitForFunction(() => !/읽기 전/.test(document.getElementById('inboxRows').textContent)); await two.uncheck('#inboxPick').catch(() => {});
   await two.reload(); await ready(two); await two.click('[data-tab=inbox]'); await two.waitForFunction(() => document.querySelectorAll('#inboxRows tr').length === 4 && !/읽기 전/.test(document.getElementById('inboxRows').textContent)); assert.deepEqual(saved(), ['4', '3', '2', '1']);
   // 골라서 한꺼번에 지우기: 보이는 것만 지워지고, 지운 글은 다시 들어오지 않음
@@ -310,10 +310,10 @@ test('게시판 목록에서 북마크를 누르면 신청 글이 모두 신청�
   await two.uncheck('#inboxTrash'); assert.equal(await two.locator('#inboxRows tr').count(), 4); assert.doesNotMatch(await two.textContent('#inboxRows'), /읽기 전/);
   for (const k of [4, 2, 1]) { await two.click('#inboxRows tr:has-text("70' + k + '번") >> text=지우기'); await two.waitForFunction((n) => document.querySelectorAll('#inboxRows tr').length === n, { 4: 3, 2: 2, 1: 1 }[k]); await two.waitForFunction(() => !document.body.style.cursor); }
   await two.check('#inboxTrash'); await two.click('#inboxRows tr:has-text("701번") >> text=완전히 지우기'); await idle(two, /완전히 지웠/); assert.deepEqual(bin(), ['2', '4']); assert.match(await two.textContent('#inboxForget'), /1건/); await two.click('#inboxForget'); await idle(two, /다시 들어옵니다/); assert.ok(await two.isHidden('#inboxForget')); await two.uncheck('#inboxTrash'); assert.deepEqual(saved(), ['3']);
-  const three = await again([5, 4, 3], '제목 2건'); await three.waitForFunction(() => document.querySelectorAll('#inboxRows tr').length === 2); assert.deepEqual(saved(), ['5?', '3']); await three.click('#inboxRows >> text=글 읽어 오기'); await say(three, '글 1건을 읽었습니다'); assert.deepEqual(read, ['5']);
+  const three = await again([5, 4, 3], '제목 2건'); await three.waitForFunction(() => document.querySelectorAll('#inboxRows tr').length === 2); assert.deepEqual(saved(), ['5?', '3']); await three.click('#inboxRows >> text=글 읽어 오기'); await say(three, '글 1건을 읽었습니다'); assert.match(await three.textContent('#inboxRows tr >> nth=0'), /2027.01.05 15:07/); assert.deepEqual(read, ['5']);
   const four = await again([5, 4, 3], '새로 올라온 글은 없습니다'); assert.deepEqual(read, []); assert.deepEqual(saved(), ['5', '3']);
   for (const w of [two, three, four, app]) await w.close();
-  const single = await press(`${root}/100001`); await single.waitForFunction(() => document.querySelector('[name=church]')?.value === '고친교회'); // 글 하나, 댓글은 읽지 않음
+  const single = await press(`${root}/100001`); await single.waitForFunction(() => document.querySelector('[name=church]')?.value === '고친교회'); assert.equal(await single.textContent('#applyWhen'), '게시판에 신청한 때: 2027.01.01 14:21'); // 글 하나, 댓글은 읽지 않음
   assert.deepEqual(errors, []); await ctx.close();
 });
 
@@ -384,7 +384,7 @@ test('전체 번호는 암호화한 보관함에만 저장하고, 뒷자리를 �
 test('게시판은 지금 쪽만 하나씩 읽고, 받는 방법을 구분하며, 신청함에 좌우 스크롤이 없음', async () => {
   const { ctx, page, errors } = await open();
   const root = `http://127.0.0.1:${server.address().port}/board_TEST`; const how = ['PDF파일(사본)', 'PDF파일(이메일)(사본)', 'PDF파일(게시판댓글)(사본)', '우편(원본), PDF파일(이메일)(사본)']; const asked = []; let now = 0; let most = 0; await quick(ctx);
-  const row = (n) => `<tr><td>${n + 20000}</td><td class="title"><a href="/board_TEST/${n}?page=9">신청 ${n}</a></td><td class="time">2027.01.01</td></tr>`;
+  const row = (n) => `<tr><td>${n + 20000}</td><td class="title"><a href="/board_TEST/${n}?page=9">신청 ${n}</a></td><td class="time" title="${n % 2 ? '09:05' : ''}">2027.01.01</td></tr>`;
   await ctx.route(`${root}**`, (r) => {
     const u = new URL(r.request().url()); const n = Number(u.pathname.split('/')[2]); const html = (body) => r.fulfill({ contentType: 'text/html; charset=utf-8', body });
     if (n) { now += 1; most = Math.max(most, now); setTimeout(() => { now -= 1; }, 15); } if (n) return html(`<table class="et_vars"><tr><th>신청인</th><td>아무개${n} 목사</td></tr><tr><th>교회명</th><td>이름이아주아주긴시험교회와공백없는이름${n}</td></tr><tr><th>대표자성명</th><td>홍길동</td></tr><tr><th>신청증명서</th><td>소속, 재직, 대표자, 직인</td></tr><tr><th>${n % 2 ? '수신방법' : '처음 보는 칸'}</th><td>${how[n % 4]}</td></tr><tr><th>이메일</th><td>a@example.com</td></tr></table>`);
@@ -395,11 +395,35 @@ test('게시판은 지금 쪽만 하나씩 읽고, 받는 방법을 구분하며
   const board = await ctx.newPage(); await board.goto(root); const [app] = await Promise.all([ctx.waitForEvent('page'), board.evaluate((c) => { (0, eval)(c); }, code)]);
   await app.waitForFunction(() => /제목 20건을 가져왔습니다/.test(document.getElementById('notice').textContent)); assert.equal(most, 0); await app.check('#inboxPick'); assert.match(await app.textContent('#inboxRead'), /10건/); await app.click('#inboxRead'); await app.waitForFunction(() => /글 10건을 읽었습니다. 한 번에 10건까지/.test(document.getElementById('notice').textContent)); assert.equal(await app.locator('#inboxRows tr').count(), 20); assert.deepEqual(asked, [1]); assert.equal(most, 1);
   assert.deepEqual(await app.evaluate(() => [...document.querySelectorAll('#inboxRows tr')].slice(0, 4).map((r) => r.cells[6].textContent)), ['우편, 이메일', '게시판', '이메일', '게시판']);
-  assert.equal(await app.textContent('#inboxRows tr:first-child td:nth-child(2)'), '게시판 24019번');
+  assert.equal(await app.textContent('#inboxRows tr:first-child td:nth-child(2)'), '게시판 24019번'); assert.equal(await app.textContent('#inboxRows tr:first-child td:first-child'), '2027.01.01 09:05'); assert.equal(await app.textContent('#inboxRows tr:nth-child(2) td:first-child'), '2027.01.01');
   for (const width of [1280, 1000, 821, 700, 375]) {
     await app.setViewportSize({ width, height: 700 }); assert.ok(await app.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && document.querySelector('#tab-inbox .scroll').scrollWidth <= document.querySelector('#tab-inbox .scroll').clientWidth + 1), `가로 넘침 ${width}`);
     if (OUT && [1000, 375].includes(width)) await app.screenshot({ path: `${OUT}/inbox-${width}.png` });
   }
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('읽기가 멈추면 알려 주고, 취소한 뒤 남은 글부터 이어서 읽음', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page); await quick(ctx);
+  await ctx.route('**/js/app.js', async (r) => { const q = await r.fetch(); await r.fulfill({ response: q, body: (await q.text()).replace('TICK = 1000', 'TICK = 60') }); });
+  const root = `http://127.0.0.1:${server.address().port}/board_TEST`; const read = []; let hang = true;
+  await ctx.route(`${root}**`, (r) => {
+    const n = r.request().url().match(/10000(\d)/)?.[1]; if (n) read.push(n); if (n === '2' && hang) return undefined; // 대답 없는 글
+    return r.fulfill({ contentType: 'text/html; charset=utf-8', body: n ? `<table class="et_vars"><tr><th>교회명</th><td>시험교회${n}</td></tr></table>` : `<table class="bd_lst">${[3, 2, 1].map((i) => `<tr><td class="no">${i}</td><td class="title"><a href="/board_TEST/10000${i}">신청 ${i}</a></td><td class="time">2027.01.01</td></tr>`).join('')}</table>` });
+  });
+  const code = decodeURIComponent((await page.getAttribute('#bookmarklet', 'href')).slice(11)); const board = await ctx.newPage(); await board.goto(root);
+  const press = () => board.evaluate((c) => { (0, eval)(c); }, code); const [app] = await Promise.all([ctx.waitForEvent('page'), press()]);
+  const say = (t) => app.waitForFunction((x) => new RegExp(x).test(document.getElementById('notice').textContent), t); const saved = () => JSON.parse(g.files.find((f) => f.appProperties?.kosinCert === 'inbox-board')?.data.toString() || '[]').filter((x) => x.text).length;
+  await say('제목 3건'); await app.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor); assert.ok(await app.isHidden('#inboxStop'));
+  await app.check('#inboxPick'); await app.click('#inboxRead'); await app.waitForFunction(() => /\(1\/3\)/.test(document.getElementById('inboxRead').textContent));
+  await app.waitForTimeout(1200); assert.ok(await app.isVisible('#inboxStop')); assert.equal(saved(), 1); // 느린 것은 멈춘 것으로 보지 않고, 읽은 글은 바로 저장함
+  if (OUT) await app.screenshot({ path: `${OUT}/reading.png` });
+  await app.click('#inboxStop'); await say('읽기를 취소했습니다. 3건 가운데 1건'); assert.ok(await app.isHidden('#inboxStop')); assert.match(await app.textContent('#inboxRead'), /2건 읽어 오기/); if (OUT) await app.screenshot({ path: `${OUT}/stopped.png` });
+  hang = false; await app.click('#inboxRead'); await say('글 2건을 읽었습니다'); assert.deepEqual(read, ['3', '2', '2', '1']); // 읽은 글은 다시 읽지 않음
+  // 읽는 도중에 게시판 창이 다른 화면으로 넘어간 경우
+  hang = true; await app.click('#inboxRows tr:has-text("게시판 2번") >> text=다시 읽기'); await app.waitForTimeout(300); await board.goto('about:blank'); await say('게시판 창이 (대답하지 않아|닫혀서) 읽기가 멈췄습니다'); assert.ok(await app.isHidden('#inboxStop'));
+  await app.click('#inboxRows tr:has-text("게시판 2번") >> text=다시 읽기'); await say('북마크를 다시 눌러');
+  hang = false; await board.goto(root); await press(); await say('제목 3건'); await app.click('#inboxRows tr:has-text("게시판 2번") >> text=다시 읽기'); await say('글 1건을 읽었습니다');
   assert.deepEqual(errors, []); await ctx.close();
 });
 
