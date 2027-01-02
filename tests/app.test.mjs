@@ -548,7 +548,7 @@ test('전화, 카톡, 메모 신청을 직접 넣고, 고치고, 발급하면 �
   const bytes = [...await readFile(await paper.path())]; const [whole, plain] = await page.evaluate(async ([a, b]) => { const { drawPdf } = await import('/js/pdfview.js'); return Promise.all([a, b].map(async (x) => { const c = await drawPdf(new Uint8Array(x), 300); return [...c.getContext('2d').getImageData(3, 3, 1, 1).data.slice(0, 3)].concat([...c.getContext('2d').getImageData(30, 200, 1, 1).data.slice(0, 3)]).join(); })); }, [[...g.files.find((f) => f.appProperties?.kosinCert?.startsWith('cert-')).data], bytes]); assert.notEqual(whole, plain); assert.equal(plain, '255,255,255,255,255,255');
   assert.equal(g.ledger.length, count); assert.ok(g.ledger[1].includes('우편, 이메일')); assert.ok(g.ledger[1].some((v) => /우편: 00000 \| 새주소로 9 \|/.test(v)));
   await page.click('#inboxRows tr:first-child >> text=이 신청으로 만들기');
-  await page.click('#doneDialog [value=cancel]'); assert.ok(await page.isVisible('#tab-inbox')); await page.click('[data-tab=make]'); await page.click('#reset'); await page.click('[data-tab=inbox]'); await page.waitForFunction(() => !document.body.style.cursor); await page.click('#inboxRows tr:first-child >> text=이 신청으로 만들기'); await page.click('#doneNew'); assert.ok(await page.isHidden('#doneDialog')); assert.ok(await page.isVisible('#tab-make')); await page.click('[data-tab=inbox]'); await page.waitForFunction(() => !document.body.style.cursor);
+  await page.click('#doneDialog [value=cancel]'); assert.ok(await page.isVisible('#tab-inbox')); await page.click('[data-tab=make]'); await page.click('#reset'); await page.click('[data-tab=inbox]'); await page.waitForFunction(() => !document.body.style.cursor); await page.click('#inboxRows tr:first-child >> text=이 신청으로 만들기'); await page.click('#doneNew'); assert.ok(await page.isHidden('#doneDialog')); assert.ok(await page.isVisible('#tab-make')); await idle(page, /이미 모두 발급했습니다/); await page.click('[data-tab=inbox]'); await page.waitForFunction(() => !document.body.style.cursor);
   // 한 종류만 남아 있으면 이미 발급한 종류는 빼고 고르고, 같은 분께 같은 종류를 또 발급하려 하면 알려 줌
   const said = []; page.on('dialog', (d) => said.push(d.message())); const back = [...g.ledger.map((r) => [...r])]; g.ledger.find((r) => r[2] === '대표자')[11] = '취소'; await page.click('#inboxReload'); await page.waitForTimeout(50); await page.waitForFunction(() => !document.body.style.cursor);
   await page.click('#inboxRows tr:first-child >> text=이 신청으로 만들기'); assert.equal(await page.locator('#donePick button').count(), 0); await page.click('#doneNew'); await idle(page, /이미 발급한 소속증명서는 빼고/); assert.match(await page.textContent('#sheet svg'), /대\s*표\s*자\s*증\s*명/);
@@ -577,7 +577,7 @@ test('발급한 뒤 다른 방법을 더 요구하는 경우: 게시판, 이메�
   for (const [i, first] of ALL.entries()) for (const more of ALL) {
     const say = `${first} 다음 ${more}`; g.ledger[i + 1] = [...snap[first]]; const no = snap[first][0];
     await page.click('[data-tab=inbox]'); await page.click('[data-tab=ledger]'); await page.waitForFunction(([n, t]) => { const r = [...document.querySelectorAll('#ledgerRows tr')].find((x) => x.textContent.startsWith(n)); return r && !r.textContent.includes(t) && !document.body.style.cursor; }, [no, '요청']);
-    await page.click(`#ledgerRows tr:has-text("${no}") >> text=다시 발급·보내기`); assert.match(await page.textContent('#doneList .ways'), new RegExp(`${first}: 2027-01-01 보냄`), say);
+    await page.click(`#ledgerRows tr:has-text("${no}") >> text=다시 발급·보내기`); assert.match(await page.textContent('#doneList .ways'), new RegExp(`${first}: 2027-01-01 ${first === '게시판' ? '올림' : '보냄'}`), say);
     const way = page.locator('#doneList button.primary', { hasText: new RegExp(`^${more}(로|으로) ${first === more ? '다시 보내기' : '보내기'}$`) }); let file = null;
     if (more === '이메일') {
       await way.click(); await page.waitForSelector('#mailDialog[open]'); await page.fill('#mailTo', 'new@example.com'); const sent = g.mails.length; await page.click('#mailSend'); await idle(page, /new@example.com 로 보냈습니다/); assert.equal(g.mails.length, sent + 1);
@@ -599,6 +599,10 @@ test('발급한 뒤 다른 방법을 더 요구하는 경우: 게시판, 이메�
     if (more !== '이메일') { await page.click(`#ledgerRows >> text=${more} 완료`); await idle(page, /발급대장을 고쳤습니다/); assert.equal(g.ledger[i + 1][11], '발송', say); }
     g.ledger[i + 1] = [...snap[first]];
   }
+  // 게시판으로 신청했다가 이메일로 바꾼 경우: 이메일을 보낸 뒤 게시판 요청을 취소하면 할 일이 남지 않음
+  const r = g.ledger[4]; r[9] = '이메일, 게시판'; r[10] = '이메일: hong@example.com\n게시판'; r[11] = '일부 발송'; r[13] = '2027-01-01 10:00 이메일'; await page.click('[data-tab=inbox]'); await page.click('[data-tab=ledger]'); await page.waitForFunction(() => /게시판 완료/.test(document.getElementById('ledgerRows').textContent) && !document.body.style.cursor);
+  await page.click(`#ledgerRows tr:has-text("${r[0]}") >> text=다시 발급·보내기`); assert.match(await page.textContent('#doneList .ways'), /이메일: 2027-01-01 보냄.*게시판: 아직 안 올림/); if (OUT) await page.screenshot({ path: `${OUT}/done-ways.png` }); await page.click('#doneList >> text=게시판 요청 취소'); await idle(page, /발급대장을 고쳤습니다/);
+  assert.equal(g.ledger[4][9], '이메일'); assert.equal(g.ledger[4][11], '발송'); assert.doesNotMatch(await page.textContent('#ledgerRows'), /게시판 완료/);
   assert.deepEqual(errors, []); await ctx.close();
 });
 
@@ -742,15 +746,19 @@ test('기부금영수증용 소속증명서는 법인설립허가증을 메일�
   const issue = async (purpose) => { await page.click('[data-tab=make]'); if (await page.$('#result button')) await page.click('#reset'); await idle(page, /^/); await page.fill('#applyText', APPLY.replace('은행 제출', purpose).replace('소속, 대표자', '소속')); await page.click('#readApply'); await page.click('.hit >> nth=0'); await page.click('#approve'); await idle(page, /1건을 발급/); await page.click('text=이메일 보내기'); await page.waitForSelector('#mailDialog[open]'); };
   const body = (i) => g.mails[i]; const has = (i) => body(i).includes(encodeURIComponent('법인설립허가증.pdf'));
   // 아직 올리지 않았으면 고를 수 없고 까닭을 알려 줌
-  await issue('기부금영수증'); assert.ok(await page.isDisabled('#mailPermit')); assert.match(await page.textContent('#mailPermitNote'), /먼저 올리면/); await page.click('#mailDialog button[value=cancel]');
+  await issue('기부금영수증'); assert.ok(await page.isDisabled('#mailPermit')); assert.match(await page.textContent('#mailPermitNote'), /허가증이 없습니다/); if (OUT) await page.screenshot({ path: `${OUT}/permit-none.png` });
+  await page.setInputFiles('#mailPermitFile', { name: 'scan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 first') }); await page.waitForFunction(() => document.getElementById('mailPermit').checked && /법인설립허가증/.test(document.getElementById('mailFiles').textContent) && !document.getElementById('mailSend').disabled); assert.ok(await page.isHidden('#mailPermitAdd')); await page.click('#mailDialog button[value=cancel]'); // 메일 창에서 바로 올림
+
   await page.click('[data-tab=settings]'); await permit('old'); await idle(page, /법인설립허가증을 저장/); await permit('new'); await page.waitForFunction(() => /올린 파일입니다/.test(document.getElementById('statePermit').textContent) && !document.body.style.cursor);
   const kept = g.files.filter((f) => f.appProperties?.kosinCert === 'permit'); assert.equal(kept.length, 1); assert.match(kept[0].data.toString(), /new/); // 새것을 올리면 바뀜
   await issue('기부금영수증'); assert.ok(await page.isChecked('#mailPermit')); assert.match(await page.textContent('#mailFiles'), /법인설립허가증/); if (OUT) await page.screenshot({ path: `${OUT}/permit-mail.png` });
   await page.click('#mailSend'); await idle(page, /보냈습니다/); assert.ok(has(0)); assert.ok(body(0).includes(Buffer.from('%PDF-1.4 new').toString('base64'))); assert.equal(body(0).match(/Content-Disposition: attachment/g).length, 2); assert.match(g.ledger.at(-1).join('|'), /법인설립허가증 함께/); assert.equal(g.ledger.at(-1)[11], '발송');
+  // 허가증과 함께 보낸 것을 다시 보내면 용도와 상관없이 다시 붙음
+  g.ledger.at(-1)[7] = '제출'; await page.click('[data-tab=ledger]'); await page.waitForFunction(() => /함께/.test(document.getElementById('ledgerRows').textContent) && !document.body.style.cursor); await page.click('#ledgerRows >> text=다시 발급·보내기 >> nth=0'); await page.click('#doneList >> text=이메일로 다시 보내기'); await page.waitForSelector('#mailDialog[open]'); assert.ok(await page.isChecked('#mailPermit')); await page.click('#mailSend'); await idle(page, /보냈습니다/); assert.ok(has(1)); assert.equal(body(1).match(/Content-Disposition: attachment/g).length, 2);
   // 다른 용도에서는 꺼져 있고, 고르면 들어감. 해가 지난 허가증이면 알려 줌
   kept[0].modifiedTime = '2020-03-02T01:00:00.000Z'; await page.reload(); await page.waitForSelector('#sheet svg', { state: 'attached' }); await page.click('#gateLogin'); await idle(page, /^$/); await page.waitForFunction(() => /새 허가증인지/.test(document.getElementById('statePermit').textContent));
-  await issue('은행 제출'); assert.ok(!(await page.isChecked('#mailPermit'))); assert.match(await page.textContent('#mailPermitNote'), /2020\.03\.02에 올린 .*새 허가증인지/); await page.click('#mailSend'); await idle(page, /보냈습니다/); assert.ok(!has(1));
-  await page.click('text=이메일 보내기'); await page.click('#mailPermit'); g.files = g.files.filter((f) => f.id !== kept[0].id); await page.click('#mailSend'); await page.waitForFunction(() => /가져오지 못해 메일을 보내지 않았/.test(document.getElementById('mailError').textContent)); assert.equal(g.mails.length, 2); // 못 붙이면 보내지 않음
+  await issue('은행 제출'); assert.ok(!(await page.isChecked('#mailPermit'))); assert.match(await page.textContent('#mailPermitNote'), /2020\.03\.02에 올린 .*새 허가증인지/); await page.click('#mailSend'); await idle(page, /보냈습니다/); assert.ok(!has(2));
+  await page.click('text=이메일 보내기'); await page.click('#mailPermit'); g.files = g.files.filter((f) => f.id !== kept[0].id); await page.click('#mailSend'); await page.waitForFunction(() => /가져오지 못해 메일을 보내지 않았/.test(document.getElementById('mailError').textContent)); assert.equal(g.mails.length, 3); // 못 붙이면 보내지 않음
   await page.click('#mailDialog button[value=cancel]'); await page.click('[data-tab=settings]'); if (OUT) await page.screenshot({ path: `${OUT}/permit-set.png` });
   assert.deepEqual(errors, []); await ctx.close();
 });

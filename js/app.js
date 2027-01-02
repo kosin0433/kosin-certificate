@@ -684,9 +684,9 @@ function askAgain(rows, fresh = null, now = null) {
       () => [['우편번호', p.zip], ['주소', p.addr], ['받는 사람', p.to]].filter(([, v]) => !v.trim()).map(([k]) => k), () => sendAs(list(), '우편', { post: p }));
     const faxForm = form('받을 번호를 확인해 주세요. 인쇄용 PDF를 레터지 종이에 인쇄해 팩스로 보내세요.', [fill(fax, 'v', '팩스번호', 'post-fax')], '팩스로 보낼 PDF 만들기', () => (fax.v.trim() ? [] : ['팩스번호']), () => sendAs(list(), '팩스', { fax: fax.v }));
     const open = (x) => () => { post.hidden = x !== post; faxForm.hidden = x !== faxForm; x.querySelector('input').focus(); };
-    const way = (m, t, f) => b(`${t} ${sentAt(r, m) ? '다시 보내기' : '보내기'}`, f, 'primary'); const left = remaining(r);
+    const did = (m) => (m === '게시판' ? '올림' : '보냄'); const way = (m, t, f) => b(`${t} ${sentAt(r, m) ? '다시 보내기' : '보내기'}`, f, 'primary'); const left = remaining(r);
     return el('div', { className: 'doneItem' }, el('strong', { textContent: `${r.발급번호}호 ${CERTS[r.종류]?.file || r.종류}` }), el('p', { textContent: [[r.교회명, r.성명].filter(Boolean).join(' '), `${r.발급일} 발급`, Number(r.부수) > 1 ? `${r.부수}부` : ''].filter(Boolean).join(' · ') }),
-      el('ul', { className: 'ways' }, ...methodsOf(r).map((m) => el('li', {}, `${m}: ${left.includes(m) ? (sentAt(r, m) ? '다시 보낼 것' : '아직 안 보냄') : `${sentAt(r, m).slice(0, 10)} 보냄`} `, ...(left.includes(m) && methodsOf(r).length > 1 ? [b(`${m} 안 보내기`, go(() => changeRow(r, `${r.발급번호}호를 ${m}(으)로는 보내지 않는 것으로 적을까요?`, dropChange(stamp(), m))))] : [])))),
+      el('ul', { className: 'ways' }, ...methodsOf(r).map((m) => el('li', {}, `${m}: ${left.includes(m) ? (sentAt(r, m) ? `다시 ${m === '게시판' ? '올릴' : '보낼'} 것` : `아직 안 ${did(m)}`) : sentAt(r, m) ? `${sentAt(r, m).slice(0, 10)} ${did(m)}` : '요청 취소함'} `, ...(left.includes(m) && methodsOf(r).length > 1 ? [b(`${m} 요청 취소`, go(() => changeRow(r, `${r.발급번호}호를 ${m}(으)로는 보내지 않는 것으로 적을까요? 증명서는 그대로입니다.`, dropChange(stamp(), m))))] : [])))),
       el('h3', { textContent: '이 증명서를 그대로 보내기' }), ...(rows.length > 1 ? [el('label', { className: 'check' }, el('input', { type: 'checkbox', name: 'together', checked: all, onchange: (e) => { all = e.target.checked; } }), `이 신청의 ${rows.length}장 모두 함께 보내기`)] : []),
       el('div', { className: 'actions' }, way('이메일', '이메일로', go(() => mailRow(list()))), way('우편', '우편으로', open(post)), way('게시판', '게시판으로', go(() => sendAs(list(), '게시판'))), way('팩스', '팩스로', open(faxForm))), post, faxForm,
       el('div', { className: 'actions' }, b('PDF 받기', go(() => certRow(r))), b('인쇄용 PDF (레터지 없음)', go(() => paperRow(r)))),
@@ -715,7 +715,8 @@ const issuedFor = (source) => (source ? S.rows.filter((r) => Inbox.postKey(r.신
 const fromPost = (source, make) => {
   const rows = issuedFor(source); if (!rows.length) { make(); return; }
   askAgain(rows, () => { // 종류를 더 달라고 한 경우: 이미 발급한 종류는 빼고 남은 것만 골라 둡니다.
-    make(); const rest = [...S.types].filter((t) => !rows.some((r) => r.종류 === t)); if (S.form.source !== hideRrn(source) || !rest.length || rest.length === S.types.size) return;
+    make(); const rest = [...S.types].filter((t) => !rows.some((r) => r.종류 === t)); if (S.form.source !== hideRrn(source) || rest.length === S.types.size) return;
+    if (!rest.length) { notice('신청 글에 적힌 종류는 이미 모두 발급했습니다. 증명서 종류에서 더 필요한 것을 누르고, 이미 발급한 것은 한 번 눌러 빼 주세요.', true); $('types').scrollIntoView({ block: 'center' }); return; }
     S.types = new Set(rest); [S.shown] = rest; drawTypes(); drawFields(); draw(); notice(`이미 발급한 ${rows.map((r) => CERTS[r.종류]?.file || r.종류).join(', ')}는 빼고 골랐습니다. 맞는지 확인해 주세요.`);
   }, inBoard(source));
 };
@@ -735,11 +736,22 @@ let mail = null;
 const permitOld = () => S.permit && when(S.permit.modifiedTime).slice(0, 4) < stamp().slice(0, 4);
 const permitText = () => `${when(S.permit.modifiedTime).slice(0, 10).replaceAll('-', '.')}에 올린 파일${permitOld() ? '입니다. 해가 바뀌었으니 새 허가증인지 확인해 주세요.' : '입니다.'}`;
 const listFiles = () => { $('mailFiles').textContent = [...mail.files.map((f) => f.name), ...($('mailPermit').checked ? ['법인설립허가증'] : [])].join(', '); };
+/** 기부금영수증용 소속증명서이거나, 전에 허가증과 함께 보낸 것을 다시 보낼 때 */
+const wantsPermit = (m) => (/기부/.test(m.purpose || '') && m.files.some((f) => f.type === '소속')) || m.files.some((f) => /법인설립허가증 함께/.test(S.rows.find((r) => r.처리ID === f.uid)?.발송기록 || ''));
+function showPermit(on) {
+  $('mailPermit').disabled = !S.permit; $('mailPermit').checked = Boolean(S.permit) && on; $('mailPermitAdd').hidden = Boolean(S.permit) && !permitOld();
+  $('mailPermitNote').textContent = S.permit ? permitText() : '올려 둔 법인설립허가증이 없습니다. 아래에서 파일을 고르면 저장되고 이 메일에 바로 붙습니다.'; $('mailPermitNote').className = !S.permit || permitOld() ? 'warn' : 'hint';
+}
+/** 메일 창에서 바로 허가증 올리기 */
+async function addPermit(file) {
+  $('mailError').textContent = ''; $('mailSend').disabled = true; $('mailPermitNote').textContent = '허가증을 저장하는 중입니다.';
+  try { await pickPermit(file); showPermit(true); } catch (e) { showPermit($('mailPermit').checked); $('mailError').textContent = `허가증을 저장하지 못했습니다. ${e.message}`; } finally { listFiles(); $('mailSend').disabled = false; $('mailPermitFile').value = ''; }
+}
 function openMail(m) {
   mail = m;
   // 기부금영수증용 소속증명서에는 미리 체크해 둡니다. 보내기 전에 끌 수 있습니다.
-  $('mailPermit').disabled = !S.permit; $('mailPermit').checked = Boolean(S.permit) && /기부/.test(m.purpose || '') && m.files.some((f) => f.type === '소속');
-  $('mailPermitNote').textContent = S.permit ? permitText() : '설정의 「자료 넣기」에서 법인설립허가증을 먼저 올리면 고를 수 있습니다.'; $('mailPermitNote').className = permitOld() ? 'warn' : 'hint';
+  showPermit(wantsPermit(m));
+  if (!S.permit && G.signedIn()) G.findByRole('permit').then((f) => { if (f && !S.permit) { S.permit = f; drawState(); if (mail === m) { showPermit(wantsPermit(m)); listFiles(); } } }).catch(() => {}); // 다른 창에서 올린 경우
   const fill = (s) => s.replaceAll('{교회명}', withoutDenom(m.church)).replaceAll('{종류}', m.files.map((f) => CERTS[f.type].file).join(', ')).replaceAll('{번호}', m.files.map((f) => `${f.number}호`).join(', '));
   $('mailTo').value = (m.to || '').trim(); $('mailSubject').value = fill(S.settings.메일제목).trim(); $('mailBody').value = fill(S.settings.메일본문);
   listFiles(); $('mailWarn').hidden = !m.files.some((f) => f.full); $('mailError').textContent = '';
@@ -1215,7 +1227,7 @@ for (const [role, [id]] of Object.entries(ASSETS)) $(`file${id}`).onchange = (e)
 $('sealTurn').onclick = turnPresident; $('turnSave').onclick = saveTurn; $('turnDeg').oninput = drawTurn;
 $('turnLess').onclick = () => setTurn(Number($('turnDeg').value) - 0.1); $('turnMore').onclick = () => setTurn(Number($('turnDeg').value) + 0.1); $('turnZero').onclick = () => setTurn(0); $('turnAuto').onclick = () => { const d = measureTilt(turning.bitmap); setTurn(d); $('turnError').textContent = d ? '' : '기울기를 재지 못했거나 이미 바릅니다. 손으로 맞춰 주세요.'; };
 $('fileSeals').onchange = (e) => e.target.files[0] && run('교회 직인을 읽는 중입니다.', () => pickSeals(e.target.files[0]));
-$('filePermit').onchange = (e) => e.target.files[0] && run('법인설립허가증을 저장하는 중입니다.', () => pickPermit(e.target.files[0])); $('mailPermit').onchange = listFiles;
+$('filePermit').onchange = (e) => e.target.files[0] && run('법인설립허가증을 저장하는 중입니다.', () => pickPermit(e.target.files[0])); $('mailPermit').onchange = listFiles; $('mailPermitFile').onchange = (e) => e.target.files[0] && addPermit(e.target.files[0]);
 $('fileAddress').onchange = (e) => e.target.files[0] && run('주소록을 읽는 중입니다.', () => pickAddress(e.target.files[0]));
 $('mailTo').oninput = labelSend; $('mailSend').onclick = send;
 $('bookmarklet').href = bookmarklet(window.location.origin + window.location.pathname);
