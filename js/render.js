@@ -97,6 +97,24 @@ export async function makePdf(type, d, o) {
   return doc.save();
 }
 
+/**
+ * 이 프로그램이 만든 PDF에서 레터지 그림만 뺍니다. 레터지는 늘 맨 먼저, 종이 전체에 그립니다(layout.js).
+ * 글자와 직인은 처음 발급한 것 그대로이므로, 게시판이나 이메일로 발급한 것도 레터지 종이에 인쇄할 수 있습니다.
+ */
+export async function withoutLetterhead(bytes) {
+  const { PDFDocument, PDFName, PDFArray, decodePDFRawStream } = window.PDFLib;
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false }); const { node } = doc.getPage(0);
+  const c = node.Contents(); const parts = c instanceof PDFArray ? c.asArray().map((x) => doc.context.lookup(x)) : [c];
+  const code = parts.map((x) => new TextDecoder('latin1').decode(decodePDFRawStream(x).decode())).join('\n');
+  const at = code.search(/\/\S+\s+Do\b/); const name = code.slice(at).match(/^\/(\S+)/)?.[1]; const before = code.slice(0, Math.max(0, at));
+  const ref = name && node.Resources().lookup(PDFName.of('XObject'))?.get(PDFName.of(name));
+  if (!ref || /\bBT\b|\bre\b|\sl\s/.test(before) || !isLetterhead(before)) throw new Error('이 파일에서 레터지를 떼어 내지 못했습니다.');
+  doc.context.assign(ref, doc.context.stream('', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 1, 1] }));
+  return doc.save();
+}
+/** 종이 전체 크기로 그리는지. PDF 레터지는 배율로 그리므로 1배입니다. */
+const isLetterhead = (code) => [...code.matchAll(/([\d.]+) 0 0 ([\d.]+) [-\d.]+ [-\d.]+ cm/g)].some(([, w, h]) => (Math.abs(w - PAGE.w) < 1 && Math.abs(h - PAGE.h) < 1) || (Number(w) !== 1 && Math.abs(w - 1) < 0.1 && Math.abs(h - 1) < 0.1)) || /^[^]*\b1 0 0 1 0 0 cm[^]*\b1 0 0 1 0 0 cm/.test(code);
+
 /** 파일 앞부분을 보고 실제 형식을 정합니다. */
 export async function readAsset(blob) {
   const bytes = new Uint8Array(await blob.arrayBuffer());

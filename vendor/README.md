@@ -4,6 +4,7 @@
 |---|---|---|
 | pdf-lib.min.js | npm `pdf-lib` 1.17.1 | MIT |
 | fontkit.umd.min.js | npm `@pdf-lib/fontkit` 1.1.1, 아래처럼 한 곳 고침 | MIT |
+| pdf.min.mjs, pdf.worker.min.mjs | npm `pdfjs-dist` 4.10.38 (legacy, 발급한 PDF를 화면에 보이기) | Apache-2.0 (pdfjs.LICENSE) |
 | xlsx.full.min.js | npm `@e965/xlsx` 0.20.3 (SheetJS) | Apache-2.0 |
 | ../fonts/NanumGothic*.ttf | npm `@expo-google-fonts/nanum-gothic` (나눔고딕) | OFL 1.1 |
 | ../fonts/PretendardVariable.woff2 | npm `pretendard` 1.3.9 (화면 글꼴) | OFL 1.1 |
