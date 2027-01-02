@@ -48,6 +48,7 @@ details { background: rgb(255 255 255 / .75); border: 1px solid var(--line); bor
 #fullBox, #vaultPanel { display: grid; gap: 10px; justify-items: start; } #fullBox { margin-top: 10px; } #fullBox[hidden] { display: none; } #fullBox > *, #vaultPanel > * { width: 100%; margin: 0; } #vaultPanel > button { width: auto; } #vaultBox:empty, #vaultHits:empty { display: none; } #vaultHits p { margin: 0 0 6px; } .career + button, #saveSettings { margin-top: 8px; }
 .hit { display: block; width: 100%; text-align: left; margin-top: 6px; }
 .career { display: grid; grid-template-columns: 8em 8em 1fr auto; gap: 6px; margin-top: 6px; }
+#againBox { border: 2px solid var(--accent); border-radius: 16px; padding: 12px 14px; background: #fff; margin: 14px 0; } #againBox legend { float: left; width: 100%; padding: 0; margin: 0 0 8px; } #againBox legend + * { clear: both; } #againBox[hidden] { display: none; } .again { display: grid; gap: 8px; margin: 4px 0 8px; } .again label { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; } .again input { width: 18px; height: 18px; flex: none; margin: 0; }
 .finish { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); } .finish .hint { margin: 0; }
 #applyWhen { margin: 10px 2px 0; color: var(--ink); font-weight: 600; } #applyWhen:empty { display: none; }
 #result:not(:empty) { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 14px; }

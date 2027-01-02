@@ -118,6 +118,7 @@ export async function upload({ name, blob, parent, role, replaceId }) {
   return api(`https://www.googleapis.com/upload/drive/v3/files${replaceId ? `/${replaceId}` : ''}?uploadType=multipart&fields=id,name,webViewLink`,
     { method: replaceId ? 'PATCH' : 'POST', body, type: `multipart/related; boundary=${boundary}` });
 }
+export const rename = (id, name) => api(`${DRIVE}/${encodeURIComponent(id)}?fields=id`, { method: 'PATCH', json: { name } });
 export async function saveAsset(role, name, blob) {
   const old = await findByRole(role);
   return upload({ name, blob, role, replaceId: old?.id, parent: old ? undefined : await rootFolder() });
