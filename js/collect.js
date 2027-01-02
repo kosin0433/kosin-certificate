@@ -21,7 +21,7 @@ export function collect(w, O, asked) {
     return all.filter((e) => !all.some((o) => o !== e && o.contains(e))).map(text).join('\n').replace(/[ \t]*\n\s*/g, '\n').trim();
   };
   /** 글 머리에 적힌 작성 날짜와 시각. 댓글이나 아래 목록의 날짜는 보지 않습니다. 없으면 빈 값 */
-  const moment = (t) => { const m = t.match(/(\d{4})[.\-/년]\s*(\d{1,2})[.\-/월]\s*(\d{1,2})[.일]?\s+(오전|오후|AM|PM)?\s*(\d{1,2}):(\d{2})/i); if (!m) return ''; const two = (v) => String(v).padStart(2, '0'); const h = m[4] ? (Number(m[5]) % 12) + (/오후|PM/i.test(m[4]) ? 12 : 0) : m[5]; return `${m[1]}.${two(m[2])}.${two(m[3])} ${two(h)}:${m[6]}`; };
+  const moment = (t) => { const m = t.match(/(?<!\d)((?:20)?\d{2})[.\-/년]\s*(\d{1,2})[.\-/월]\s*(\d{1,2})[.일]?(?:\s*\([^)]{1,5}\)\s*|\s+|T)(오전|오후|AM|PM)?\s*(\d{1,2})(?::|시\s*)(\d{2})/i); if (!m) return ''; const two = (v) => String(v).padStart(2, '0'); const h = m[4] ? (Number(m[5]) % 12) + (/오후|PM/i.test(m[4]) ? 12 : 0) : m[5]; return `${m[1].length === 2 ? '20' : ''}${m[1]}.${two(m[2])}.${two(m[3])} ${two(h)}:${m[6]}`; };
   const heads = (d) => [...d.querySelectorAll('.rd_hd,.read_header,.board_read,.board_read_header')].filter((e) => !e.closest('.fdb_lst,.feedback,.comment,#comment'));
   const tidy = (t) => String(t || '').replace(/\s+/g, ' ').trim();
   /** 글 제목과 글을 올린 사람 */
@@ -36,9 +36,17 @@ export function collect(w, O, asked) {
     }
     return out;
   };
+  const ASIDE = '.fdb_lst,.feedback,.comment,#comment,.bd_lst,.board_list,nav,aside,footer';
   const posted = (d) => {
     for (const h of heads(d)) for (const e of h.querySelectorAll('.date,.regdate,.time,[title]')) { if (e.closest('.fdb_lst,.feedback,.comment,#comment,.bd_lst,.board_list,.xe_content,.et_vars')) continue; const v = moment(e.textContent) || moment(e.getAttribute('title') || ''); if (v) return v; }
-    return '';
+    // 아는 모양의 글 머리가 아니면, 글 내용 바로 앞에서 날짜와 시각이 함께 적힌 짧은 글자를 찾습니다.
+    const body = [...d.querySelectorAll('.et_vars,.extraVars,.xe_content,.document_content,.read_body')].find((e) => !e.closest(ASIDE)); let near = '';
+    if (body) for (const e of d.querySelectorAll('span,time,li,p,b,em,dd,td,div')) {
+      if (!(e.compareDocumentPosition(body) & 4) || e.contains(body)) continue;
+      if (e.textContent.length > 80 || e.closest(ASIDE)) continue;
+      near = moment(e.textContent) || moment(e.getAttribute('title') || '') || near;
+    }
+    return near;
   };
   const srl = (h) => { const u = new URL(h, location.href); return u.origin === location.origin ? u.searchParams.get('document_srl') || (u.pathname.match(/\/(\d+)\/?$/) || [])[1] : 0; };
   const mid = new URL(location.href).searchParams.get('mid') || location.pathname.split('/')[1];
@@ -49,7 +57,7 @@ export function collect(w, O, asked) {
     const single = () => ({ type: 'kosin-apply', text: (sel.length > 20 ? sel : read(document) || document.body.innerText).slice(0, 20000), url: here ? link(here) : location.origin + location.pathname, when: here ? posted(document) : '', ...(here ? about(document) : {}) });
     if (here || sel.length > 20) return send(single());
     const seen = new Set(); const d = document;
-    const day = (e) => { const t = e ? e.textContent.trim() : ''; const c = e?.getAttribute('title')?.trim() || ''; return moment(t) || moment(c) || moment(`${t} ${c}`) || t; }; // 목록에는 날짜만 보이고 시각은 숨은 설명에 있기도 함
+    const day = (e) => { const t = e ? e.textContent.trim() : ''; const c = e?.getAttribute('title')?.trim() || ''; return moment(t) || moment(c) || moment(`${t} ${c}`) || (/^\d{1,2}:\d{2}$/.test(t) ? moment(`${new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })} ${t}`) : '') || t; }; // 목록에는 날짜만 보이고 시각은 숨은 설명에 있기도 함
     const rows = () => {
       const out = new Map();
       for (const a of d.querySelectorAll('.bd_lst a[href], .board_list a[href], .bd a[href], table a[href]')) {

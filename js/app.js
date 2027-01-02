@@ -832,7 +832,8 @@ function drawInbox() {
   const bin = $('inboxTrash').checked; const gone = Inbox.goneCount();
   $('inboxTrashText').textContent = `휴지통 보기${Inbox.trashList().length ? ` (${Inbox.trashList().length})` : ''}`;
   $('inboxForget').hidden = !bin || !gone; $('inboxForget').textContent = `완전히 지운 글 ${gone}건 다시 불러올 수 있게 하기`;
-  const all = (bin ? Inbox.trashList() : [...Inbox.manualList(), ...Inbox.boardList()]).map((x) => ({ ...x, a: parseApplication(x.text), done: S.rows.filter((r) => Inbox.postKey(r.신청글) === Inbox.postKey(x.source) && !['취소', REDONE, '작성중'].includes(r.상태)).map((r) => r.발급번호) }));
+  $('inboxOrder').value = Inbox.currentOrder();
+  const all = Inbox.inOrder(bin ? Inbox.trashList() : [...Inbox.manualList(), ...Inbox.boardList()], (x) => dots(x.when).match(/^\d{4}\..*/)?.[0] || '').map((x) => ({ ...x, a: parseApplication(x.text), done: S.rows.filter((r) => Inbox.postKey(r.신청글) === Inbox.postKey(x.source) && !['취소', REDONE, '작성중'].includes(r.상태)).map((r) => r.발급번호) }));
   const past = pastRecords(); for (const x of all) if (x.text && !x.manual) { const w = inferWho(x.a, { title: x.title, writer: x.writer, book: S.book, records: past }); if (w) { x.church = x.a.church ? '' : w.found?.church || w.church; x.name = x.a.name ? '' : w.found?.name || ''; } }
   const list = all.filter((x) => !$('inboxNew').checked || !x.done.length);
   S.shownInbox = list.map((x) => x.source); S.picked = new Set(S.shownInbox.filter((k) => S.picked.has(k))); // 보이지 않는 것은 지워지지 않게
@@ -852,7 +853,8 @@ function drawInbox() {
   syncPicked();
 }
 /** 읽어 올 글. 고른 것 가운데 안 읽은 글이 있으면 그것만, 모두 읽은 글이면 다시 읽어 바뀐 내용을 받습니다. */
-const pickedPosts = () => { const list = Inbox.boardList().filter((x) => S.picked.has(x.source)); const fresh = list.filter((x) => !x.text); return (fresh.length ? fresh : list).map((x) => x.source); };
+const pickedPosts = () => { const spot = new Map((S.shownInbox || []).map((k, i) => [k, i])); const list = Inbox.boardList().filter((x) => S.picked.has(x.source)).sort((a, b) => (spot.get(a.source) ?? 1e9) - (spot.get(b.source) ?? 1e9)); // 보이는 순서대로
+  const fresh = list.filter((x) => !x.text); return (fresh.length ? fresh : list).map((x) => x.source); };
 function syncPicked() {
   const n = S.picked.size; const total = S.shownInbox.length; const unread = pickedPosts().length;
   $('inboxRead').disabled = !unread || Boolean(S.reading); $('inboxRead').textContent = S.reading ? `읽는 중입니다 (${S.reading.n}/${S.reading.all})` : unread ? `고른 글 ${Math.min(unread, READ_MOST)}건 ${inBoard(pickedPosts()[0]).text ? '다시 읽기' : '읽어 오기'}` : '고른 글 읽어 오기';
@@ -964,11 +966,11 @@ function receivePosts(items, { left, stopped, id }) {
   const got = items.filter((x) => x.text).map(markChanged);
   if (id && S.reading?.id !== id) { if (got.length) { Inbox.addBoard(got); saveBoard(); } return; } // 취소한 뒤에 늦게 온 글
   const job = S.reading || { n: 0, all: items.length + left, skipped: 0 };
-  job.n += got.length; job.changed = (job.changed || 0) + got.filter((x) => x.changed).length; Inbox.addBoard(got); for (const k of [...S.picked]) if (got.some((x) => Inbox.postKey(x.source) === Inbox.postKey(k))) S.picked.delete(k);
+  job.n += got.length; job.dayOnly = (job.dayOnly || 0) + got.filter((x) => !/\d:\d\d/.test(x.when)).length; job.changed = (job.changed || 0) + got.filter((x) => x.changed).length; Inbox.addBoard(got); for (const k of [...S.picked]) if (got.some((x) => Inbox.postKey(x.source) === Inbox.postKey(k))) S.picked.delete(k);
   job.quiet = 0; if (stopped || !left) { clearInterval(job.clock); S.reading = null; }
   if (stopped) notice(`홈페이지가 답하지 않아(${stopped}) 바로 멈췄습니다. ${job.n}건은 읽었습니다. 잇달아 누르지 말고 한참 뒤에 다시 해 주세요.`, true);
   else if (left) notice(`글을 천천히 읽는 중입니다. ${job.all}건 가운데 ${job.all - left}건을 마쳤습니다.`);
-  else notice([`글 ${job.n}건을 읽었습니다.`, job.changed ? `${job.changed}건은 신청 내용이 바뀌어 새 내용으로 고쳤습니다.` : '', job.n < job.all ? `${job.all - job.n}건은 내용을 찾지 못했습니다.` : '', job.skipped ? `한 번에 ${READ_MOST}건까지, 지금 연 목록의 글만 읽습니다. 나머지는 잠시 뒤에 해 주세요.` : ''].filter(Boolean).join(' '), job.n < job.all);
+  else notice([`글 ${job.n}건을 읽었습니다.`, job.changed ? `${job.changed}건은 신청 내용이 바뀌어 새 내용으로 고쳤습니다.` : '', job.n < job.all ? `${job.all - job.n}건은 내용을 찾지 못했습니다.` : '', job.skipped ? `한 번에 ${READ_MOST}건까지, 지금 연 목록의 글만 읽습니다. 나머지는 잠시 뒤에 해 주세요.` : '', job.dayOnly ? `${job.dayOnly}건은 글에서 신청한 시각을 찾지 못했습니다.` : ''].filter(Boolean).join(' '), job.n < job.all);
   drawInbox(); saveBoard(); // 도중에 창을 닫아도 남도록 읽을 때마다 저장
 }
 /** 글 하나를 연 화면에서 누른 경우. 신청함에 있는 글이면 지금 내용으로 바꿔 둡니다. 일부만 골라 온 것이면 두지 않습니다. */
@@ -1068,6 +1070,7 @@ async function loadAll() {
   drawVault();
   await refreshNo(); await readRows();
   drawState(); drawSettings(); drawFields(); draw();
+  await Inbox.loadOrder().catch(() => {}); // 못 읽으면 새 신청이 위로
   if (!$('tab-inbox').hidden) await loadInbox();
   if (!$('tab-ledger').hidden) await loadRows();
 }
@@ -1101,6 +1104,7 @@ $('rrnFull').oninput = () => {
 $('certNo').oninput = later; $('draft').onclick = draftPdf; $('approve').onclick = approve; $('reset').onclick = reset; $('againStop').onclick = reset;
 $('manualAdd').onclick = () => openManual(); $('manualSave').onclick = saveManual; $('manualRead').onclick = readManual;
 $('inboxReload').onclick = () => run('신청을 불러오는 중입니다.', loadInbox); $('inboxNew').onchange = drawInbox;
+$('inboxOrder').onchange = (e) => { const p = G.signedIn() ? Inbox.setOrder(e.target.value) : Promise.reject(new Error('다시 로그인해 주세요.')); p.catch((x) => notice(`고른 순서를 저장하지 못했습니다. ${x.message}`, true)); drawInbox(); };
 $('inboxPick').onchange = (e) => { S.picked = new Set(e.target.checked ? S.shownInbox : []); drawInbox(); }; $('inboxRead').onclick = () => readPosts(pickedPosts()); $('inboxDelete').onclick = () => ($('inboxTrash').checked ? purgeInbox : removeInbox)([...S.picked]);
 $('inboxTrash').onchange = () => { S.picked.clear(); $('inboxNew').checked = false; drawInbox(); }; $('inboxRestore').onclick = () => restoreInbox([...S.picked]);
 $('inboxForget').onclick = () => run('', async () => { await Inbox.forgetGone(); drawInbox(); return '이제 게시판 목록에서 북마크를 누르면 지웠던 글도 다시 들어옵니다.'; });

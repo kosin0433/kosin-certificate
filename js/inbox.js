@@ -81,3 +81,15 @@ export const restore = (sources) => inTurn(async () => {
 export const purge = (sources) => inTurn(async () => { const gone = new Set(sources); await readBoard(); await saveTrash(trash.filter((x) => !gone.has(x.source))); });
 /** 완전히 지운 게시판 글도 목록에서 다시 불러올 수 있게 합니다. */
 export const forgetGone = () => inTurn(async () => { await readBoard(); await saveRemoved(new Set([...removed].filter((u) => trash.some((x) => x.source === u)))); });
+
+// ---- 보는 순서. desc 새 신청이 위로, asc 오래된 신청이 위로. 고른 것은 드라이브에 두어 다음에도 씁니다.
+let order = 'desc';
+export const currentOrder = () => order;
+export async function loadOrder() { const [v] = await readJson('inbox-order'); order = v === 'asc' ? 'asc' : 'desc'; }
+export const setOrder = (v) => { order = v; return inTurn(() => writeJson('inbox-order', '신청함 순서(웹).json', [v])); };
+/** 들어온 순서로 늘어놓습니다. 게시판 글끼리는 글 번호 순서, 직접 넣은 신청은 넣은 때에 맞춰 그 사이에 넣습니다. at 은 견줄 수 있는 때를 줍니다. */
+export function inOrder(list, at) {
+  const posts = list.filter((x) => !x.manual).sort((a, b) => serial(a) - serial(b)); const mine = list.filter((x) => x.manual).sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0)); const out = [];
+  for (const p of posts) { while (at(p) && mine.length && at(mine[0]) < at(p)) out.push(mine.shift()); out.push(p); }
+  out.push(...mine); return order === 'asc' ? out : out.reverse();
+}
