@@ -30,6 +30,7 @@ input.bad { border-color: #b3261e; }
 .paper .hint { color: #fff; } .paper .chips button { background: rgb(0 60 150 / .22); border-color: rgb(255 255 255 / .5); color: #fff; } .paper .chips button[aria-pressed=true] { background: #fff; border-color: #fff; color: var(--deep); }
 /* A4 용지 한 장. 창 높이에 맞춰 줄이되 210:297 을 지켜 용지 밖 흰 자리가 생기지 않게 함 */
 #sheet svg { display: block; width: min(100%, calc((100vh - 146px) * 210 / 297)); min-width: min(100%, 320px); aspect-ratio: 210 / 297; margin: 0 auto; background: #fff; border-radius: 3px; box-shadow: 0 16px 42px rgb(0 40 110 / .34); }
+#sheet, #print, .labels { letter-spacing: normal; } /* 화면 글꼴의 자간이 증명서와 라벨에 번지지 않게 */
 #sheet text { white-space: pre; }
 .multiply { mix-blend-mode: multiply; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .wide { grid-column: 1 / -1; }
