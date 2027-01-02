@@ -21,7 +21,7 @@ export class FakeGoogle {
   files = []; marks = new Set(); ledger = []; settings = []; mails = []; n = 0; failUpload = 0; onClaim = null; scopes = [];
   async attach(ctx) {
     await ctx.route('https://accounts.google.com/gsi/client', (r) => r.fulfill({ contentType: 'text/javascript', body:
-      `window.google={accounts:{oauth2:{revoke(){},initTokenClient:(c)=>({requestAccessToken(){window.__scopes=(window.__scopes||[]).concat(c.scope);setTimeout(()=>c.callback({access_token:'T',expires_in:3600,scope:c.scope}),5)}})}}}` }));
+      `window.google={accounts:{oauth2:{revoke(){},initTokenClient:(c)=>({requestAccessToken(o){window.__scopes=(window.__scopes||[]).concat(c.scope);window.__asked=(window.__asked||[]).concat(o?JSON.stringify(o):'-');setTimeout(()=>(window.__blocked?c.error_callback({type:'popup_closed'}):c.callback({access_token:'T',expires_in:window.__ttl||3600,scope:c.scope})),5)}})}}}` }));
     await ctx.route(/googleapis\.com/, (r) => this.handle(r));
   }
   async handle(route) {

@@ -606,6 +606,27 @@ test('발급한 뒤 다른 방법을 더 요구하는 경우: 게시판, 이메�
   assert.deepEqual(errors, []); await ctx.close();
 });
 
+test('쓰는 동안에는 로그인이 이어지고, 시간이 끝나도 적던 내용이 그대로 남음', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page); const asked = () => page.evaluate(() => window.__asked); const left = (w) => w.evaluate(async () => (await import('/js/google.js')).timeLeft());
+  const later = (minutes) => page.evaluate((m) => { const now = Date.now; Date.now = () => now() + m * 60000; }, minutes); const form = () => page.evaluate(() => ['name', 'purpose', 'email'].map((k) => document.querySelector(`[name=${k}]`).value));
+  await fill(page); const typed = await form(); assert.ok(typed[0]); assert.equal((await asked()).length, 1);
+  await page.click('[data-tab=ledger]'); await page.waitForFunction(() => !document.body.style.cursor); assert.equal((await asked()).length, 1); // 시간이 넉넉하면 구글에 묻지 않음
+  const other = await ctx.newPage(); await other.goto(page.url()); await other.waitForFunction(() => !document.body.classList.contains('shut') && !document.body.style.cursor);
+  // 끝나기 전에 단추를 누르면 그때 새로 받음. 계정을 다시 고르지 않고(prompt ''), 함께 연 창도 이어짐
+  await later(50); await page.click('[data-tab=inbox]'); await page.waitForFunction(() => window.__asked.length === 2 && !document.body.style.cursor); assert.equal((await asked())[1], '{"prompt":""}'); assert.ok(await left(page) > 58 * 60000); await other.waitForFunction(async () => (await import('/js/google.js')).timeLeft() > 100 * 60000);
+  // 단추를 누르지 않고 적기만 한 경우: 끝나기 5분 전부터 알림 줄
+  await page.click('[data-tab=make]'); assert.ok(await page.isHidden('#keepBar')); await later(55); await page.waitForSelector('#keepBar', { state: 'visible', timeout: 17000 }); assert.match(await page.textContent('#keepText'), /로그인이 \d분 뒤에 끝납니다/); if (OUT) await page.screenshot({ path: `${OUT}/keep.png` });
+  await page.click('#keepGo'); await idle(page, /로그인을 이었습니다/); assert.ok(await page.isHidden('#keepBar')); assert.equal((await asked()).length, 3); assert.deepEqual(await form(), typed);
+  // 끝난 뒤: 구글 창을 닫으면 발급하지 않고 적던 것이 남고, 다시 누르면 이어서 발급됨
+  await later(70); await page.evaluate(() => { window.__blocked = true; }); await page.click('#approve'); await idle(page, /로그인 창이 닫혔습니다/); assert.equal(g.ledger.length, 1); assert.deepEqual(await form(), typed); assert.ok(await page.isVisible('#keepBar')); assert.match(await page.textContent('#keepText'), /끝났습니다\. 적던 내용은 그대로/); assert.ok(await page.isHidden('#gate'));
+  await page.evaluate(() => { window.__blocked = false; }); await page.click('#approve'); await idle(page, /건을 발급/); assert.ok(g.ledger.length > 1); assert.ok(await page.isHidden('#keepBar'));
+  // 시간이 남았는데 창이 막히면 하던 일은 그대로 됨. 메일도 시간이 끝난 뒤 바로 보낼 수 있음
+  await later(50); await page.evaluate(() => { window.__blocked = true; }); await page.click('[data-tab=ledger]'); await page.waitForFunction(() => document.querySelectorAll('#ledgerRows tr').length && !document.body.style.cursor); assert.ok(!(await page.evaluate(() => document.getElementById('notice').classList.contains('error'))));
+  await page.evaluate(() => { window.__blocked = false; }); await page.click('#ledgerRows button:text-is("이메일") >> nth=0'); await page.waitForSelector('#mailDialog[open]'); await later(70); await page.click('#mailSend'); await idle(page, /보냈습니다/); assert.equal(g.mails.length, 1);
+  // 로그아웃은 그대로 됨
+  await page.click('#login'); await page.waitForSelector('#gate', { state: 'visible' }); assert.deepEqual(errors, []); await ctx.close();
+});
+
 test('PDF에 들어가는 글자가 빠지지 않음', async () => {
   const { ctx, page } = await open({ google: false });
   // 부분 글꼴의 글자 위치가 짝수로 맞아야 모든 글자가 나옵니다.

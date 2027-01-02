@@ -29,7 +29,7 @@ async function run(msg, fn) {
   if (S.busy) return;
   S.busy = true; document.body.style.cursor = 'progress'; syncButtons();
   if (msg) notice(msg);
-  try { const m = await fn(); notice(typeof m === 'string' ? m : ''); } catch (e) { console.error(e.message); notice(e.message, true); }
+  try { await G.keepAlive(); const m = await fn(); notice(typeof m === 'string' ? m : ''); } catch (e) { console.error(e.message); notice(e.message, true); }
   S.busy = false; document.body.style.cursor = ''; syncLogin(); syncButtons();
 }
 const locked = () => S.jobs.length > 0;
@@ -745,7 +745,7 @@ function showPermit(on) {
 /** 메일 창에서 바로 허가증 올리기 */
 async function addPermit(file) {
   $('mailError').textContent = ''; $('mailSend').disabled = true; $('mailPermitNote').textContent = '허가증을 저장하는 중입니다.';
-  try { await pickPermit(file); showPermit(true); } catch (e) { showPermit($('mailPermit').checked); $('mailError').textContent = `허가증을 저장하지 못했습니다. ${e.message}`; } finally { listFiles(); $('mailSend').disabled = false; $('mailPermitFile').value = ''; }
+  try { await G.keepAlive(); await pickPermit(file); showPermit(true); } catch (e) { showPermit($('mailPermit').checked); $('mailError').textContent = `허가증을 저장하지 못했습니다. ${e.message}`; } finally { listFiles(); $('mailSend').disabled = false; $('mailPermitFile').value = ''; }
 }
 function openMail(m) {
   mail = m;
@@ -769,7 +769,7 @@ async function send() {
   if (!validEmail(to)) { $('mailError').textContent = '이메일 주소를 확인해 주세요. 한 번에 한 곳으로만 보냅니다.'; return; }
   $('mailSend').disabled = true;
   try {
-    if (!G.canMail()) await G.allowMail();
+    await (G.canMail() ? G.keepAlive() : G.allowMail());
     await sendMail({ to, subject: $('mailSubject').value, body: $('mailBody').value, files: permit ? [...m.files, await permitFile()] : m.files });
   } catch (e) {
     $('mailError').textContent = e.status === 0 ? '인터넷이 끊겨 보냈는지 알 수 없습니다. 지메일 보낸편지함을 먼저 확인해 주세요.' : e.message;
@@ -972,7 +972,7 @@ function syncPicked() {
   $('inboxPick').checked = Boolean(n) && n === total; $('inboxPick').indeterminate = n > 0 && n < total; $('inboxPick').disabled = !total;
 }
 function removeInbox(sources, who = '') {
-  if (!G.signedIn()) { notice('먼저 구글 로그인을 해 주세요. 지운 것을 드라이브에 적어 두어야 다시 들어오지 않습니다.', true); return; }
+  if (G.timeLeft() === null) { notice('먼저 구글 로그인을 해 주세요. 지운 것을 드라이브에 적어 두어야 다시 들어오지 않습니다.', true); return; }
   if (sources.length) run('휴지통으로 옮기는 중입니다.', async () => { try { await Inbox.remove(sources); } finally { drawInbox(); } return `${who ? `${who} 신청을` : `신청 ${sources.length}건을`} 휴지통으로 옮겼습니다. 「휴지통 보기」에서 되돌릴 수 있습니다.`; });
 }
 const restoreInbox = (sources) => sources.length && run('되돌리는 중입니다.', async () => { try { await Inbox.restore(sources); } finally { drawInbox(); } return `신청 ${sources.length}건을 신청함으로 되돌렸습니다.`; });
@@ -1005,7 +1005,7 @@ function readManual() {
   $('manualError').textContent = [miss.length ? `글에서 찾지 못한 것: ${miss.join(', ')}. 아는 대로 적어 주세요.` : '', !a.rrn && Vault.exists() && !Vault.isOpen() ? '생년월일은 보관함을 열면 예전 대장에서도 찾습니다.' : ''].filter(Boolean).join(' ');
 }
 function openManual(x) {
-  if (!G.signedIn()) { notice('먼저 구글 로그인을 해 주세요. 직접 넣은 신청은 구글 드라이브에 저장됩니다.', true); return; }
+  if (G.timeLeft() === null) { notice('먼저 구글 로그인을 해 주세요. 직접 넣은 신청은 구글 드라이브에 저장됩니다.', true); return; }
   S.manual = x || null;
   $('manualTitle').textContent = x ? '신청 고치기' : '신청 직접 넣기'; $('manualSave').textContent = x ? '저장' : '신청함에 넣기';
   $('manualHow').value = x?.kind || '전화'; $('manualBy').value = x?.by || ''; $('manualRaw').value = ''; $('manualError').textContent = '';
@@ -1023,7 +1023,7 @@ async function saveManual() {
   const old = S.manual;
   $('manualSave').disabled = true;
   try {
-    await Inbox.saveManual({ manual: true, kind: $('manualHow').value, by: $('manualBy').value.trim(), when: old?.when || new Date().toISOString(), source: old?.source || `직접:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, text });
+    await G.keepAlive(); await Inbox.saveManual({ manual: true, kind: $('manualHow').value, by: $('manualBy').value.trim(), when: old?.when || new Date().toISOString(), source: old?.source || `직접:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, text });
     $('manualDialog').close(); drawInbox(); notice(old ? '신청을 고쳤습니다.' : '신청함에 넣었습니다.');
   } catch (e) { $('manualError').textContent = `저장하지 못했습니다. ${e.message}`; } finally { $('manualSave').disabled = false; }
 }
@@ -1161,7 +1161,7 @@ function drawSettings() {
 function syncLogin() {
   $('login').hidden = !G.configured();
   $('login').textContent = G.signedIn() ? '로그아웃' : '구글 로그인';
-  $('who').textContent = !G.configured() ? '연습 모드' : G.signedIn() ? G.currentAccount() : '';
+  $('who').textContent = !G.configured() ? '연습 모드' : G.signedIn() ? G.currentAccount() : ''; watchLogin();
 }
 async function loadAll() {
   S.ledger = await Ledger.open();
@@ -1179,10 +1179,17 @@ async function loadAll() {
   if (!$('tab-inbox').hidden) await loadInbox();
   if (!$('tab-ledger').hidden) await loadRows();
 }
+/** 로그인이 곧 끝나거나 끝났으면 위에 알림 줄을 보입니다. 누르면 적던 것은 그대로 두고 이어집니다. */
+function watchLogin() {
+  const left = G.timeLeft(); $('keepBar').hidden = left === null || left > 5 * 60 * 1000 || shut();
+  $('keepText').textContent = left ? `로그인이 ${Math.ceil(left / 60000)}분 뒤에 끝납니다.` : '로그인 시간이 끝났습니다. 적던 내용은 그대로 있습니다.';
+}
+const keepOn = () => run('', async () => { if (G.timeLeft() < 10 * 60 * 1000) await G.keepAlive(true); return '로그인을 이었습니다. 하던 일을 계속하시면 됩니다.'; });
 const login = () => {
   if (G.signedIn()) { // 로그아웃하면 화면에 남은 자료도 지웁니다.
     G.signOut(); window.location.reload(); return;
   }
+  if (G.timeLeft() !== null) { keepOn(); return; } // 시간이 끝난 것: 적던 것을 그대로 두고 로그인만 이음
   run('구글 로그인 창을 확인해 주세요.', async () => { await G.signIn(); notice('자료를 불러오는 중입니다.'); try { await loadAll(); } catch (e) { enter(); throw e; } if (!S.ledger) showTab('settings'); return enter(); });
 };
 
@@ -1190,9 +1197,9 @@ function showTab(name, load = true) {
   for (const b of document.querySelectorAll('nav button')) { const on = b.dataset.tab === name; $(`tab-${b.dataset.tab}`).hidden = !on; if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   if (name === 'inbox') {
     drawInbox();
-    if (load && G.signedIn() && !S.busy) run('', async () => { await loadInbox(); return $('notice').textContent; });
+    if (load && G.timeLeft() !== null && !S.busy) run('', async () => { await loadInbox(); return $('notice').textContent; });
   }
-  if (name === 'ledger') { drawRows(); if (S.ledger && G.signedIn()) run('', loadRows); }
+  if (name === 'ledger') { drawRows(); if (S.ledger && G.timeLeft() !== null) run('', loadRows); }
 }
 
 // ---------------------------------------------------------------- 시작
@@ -1209,7 +1216,7 @@ $('rrnFull').oninput = () => {
 $('certNo').oninput = later; $('draft').onclick = draftPdf; $('approve').onclick = approve; $('reset').onclick = reset; $('againStop').onclick = reset;
 $('manualAdd').onclick = () => openManual(); $('manualSave').onclick = saveManual; $('manualRead').onclick = readManual;
 $('inboxReload').onclick = () => run('신청을 불러오는 중입니다.', loadInbox); $('inboxNew').onchange = drawInbox;
-$('inboxOrder').onchange = (e) => { const p = G.signedIn() ? Inbox.setOrder(e.target.value) : Promise.reject(new Error('다시 로그인해 주세요.')); p.catch((x) => notice(`고른 순서를 저장하지 못했습니다. ${x.message}`, true)); drawInbox(); };
+$('inboxOrder').onchange = (e) => { const v = e.target.value; const p = G.keepAlive().then(() => { const saved = Inbox.setOrder(v); drawInbox(); return saved; }); p.catch((x) => notice(`고른 순서를 저장하지 못했습니다. ${x.message}`, true)); drawInbox(); };
 $('inboxPick').onchange = (e) => { S.picked = new Set(e.target.checked ? S.shownInbox : []); drawInbox(); }; $('inboxRead').onclick = () => readPosts(pickedPosts()); $('inboxDelete').onclick = () => ($('inboxTrash').checked ? purgeInbox : removeInbox)([...S.picked]);
 $('inboxTrash').onchange = () => { S.picked.clear(); $('inboxNew').checked = false; drawInbox(); }; $('inboxRestore').onclick = () => restoreInbox([...S.picked]);
 $('inboxForget').onclick = () => run('', async () => { await Inbox.forgetGone(); drawInbox(); return '이제 게시판 목록에서 북마크를 누르면 지웠던 글도 다시 들어옵니다.'; });
@@ -1232,6 +1239,7 @@ $('fileAddress').onchange = (e) => e.target.files[0] && run('주소록을 읽는
 $('mailTo').oninput = labelSend; $('mailSend').onclick = send;
 $('bookmarklet').href = bookmarklet(window.location.origin + window.location.pathname);
 $('bookmarklet').onclick = (e) => { e.preventDefault(); notice('누르지 말고 북마크 줄로 끌어다 놓아 주세요.'); };
+$('keepGo').onclick = keepOn; setInterval(syncLogin, 15000);
 window.addEventListener('beforeunload', (e) => { if (S.busy || S.reading || S.jobs.some((j) => !j.done) || (G.signedIn() && Inbox.unsaved())) e.preventDefault(); });
 
 syncLogin(); drawState(); drawVault(); drawSettings(); drawTypes(); drawFields(); draw();
