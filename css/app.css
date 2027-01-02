@@ -81,11 +81,12 @@ dialog { width: min(560px, 94vw); border: 0; border-radius: 22px; padding: 24px;
 @page { size: A4; margin: 0; }
 /* 로그인하기 전에는 로그인 화면만 */
 #gate { display: none; }
-body.shut { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px 16px; }
+/* 휴대폰의 100vh 는 주소 줄에 가린 곳까지 세므로, 실제로 보이는 높이(dvh)로 맞춥니다. 안내 글은 상자 아래 칸에 두어 상자가 밀리지 않습니다. */
+body.shut { display: grid; grid-template: 1fr auto 1fr / minmax(0, 1fr); justify-items: center; row-gap: 16px; padding: 8px 16px; min-height: 100vh; min-height: 100dvh; }
 body.shut > :not(#gate):not(#notice) { display: none !important; }
-body.shut > #gate { display: block; width: min(400px, 100%); padding: 40px 32px 34px; text-align: center; border: 1px solid #fff; border-radius: 26px; background: var(--glass); box-shadow: var(--shade); }
+body.shut > #gate { display: block; grid-row: 2; width: min(400px, 100%); padding: 40px 32px 34px; text-align: center; border: 1px solid #fff; border-radius: 26px; background: var(--glass); box-shadow: var(--shade); }
 #gate h2 { margin: 0; font-size: 26px; line-height: 1.35; } #gate p { margin: 14px 0 24px; color: var(--soft); word-break: keep-all; } #gate button { width: 100%; padding: 13px; font-size: 16px; }
-body.shut > #notice { margin: 0; max-width: 400px; }
+body.shut > #notice { grid-row: 3; align-self: start; margin: 0; max-width: 400px; }
 @media print {
   body.printing { background: none; padding: 0; min-height: 0; } body.printing > :not(#print) { display: none !important; }
   body.printing #print { display: block; }
