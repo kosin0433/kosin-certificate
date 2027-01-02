@@ -20,7 +20,7 @@ export const isOpen = () => Boolean(key);
 export const list = () => people;
 export const lock = () => { key = null; people = []; };
 
-export const nameKey = (v) => String(v || '').trim().replace(/(\S.*\S)\s*(?:담임|부|원로|은퇴)?\s*(?:목사|장로|전도사|강도사|선교사|집사|권사)님?$/, '$1').replace(/\s/g, '');
+export const nameKey = (v) => String(v || '').trim().replace(/(\S.*\S)\s*(?:담임|위임|전임|부|원로|은퇴)?\s*(?:목사|장로|전도사|강도사|선교사|집사|권사)님?$/, '$1').replace(/\s/g, '');
 const same = (a, b) => nameKey(a.n) === nameKey(b.n) && a.h.slice(0, 6) === b.h.slice(0, 6);
 export const sameChurch = (x, church, presbytery) => {
   const p = presbyteryKey(presbytery); const q = presbyteryKey(x.p);

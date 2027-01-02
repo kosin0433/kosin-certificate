@@ -1,6 +1,6 @@
 // 게시판 신청 글 읽기와 북마클릿으로 받기.
 import { CONFIG } from './config.js';
-import { TYPES } from './certs.js';
+import { TYPES, roleName } from './certs.js';
 import { METHODS } from './delivery.js';
 
 /** 주민등록번호로 보이는 숫자는 앞 7자리만 남기고 가립니다. */
@@ -52,7 +52,8 @@ export function parseApplication(raw) {
   out.email = out.email?.match(/[^\s<>,;]+@[^\s<>,;]+/)?.[0] || '';
   out.methods = methodsIn(out.method || text.split('\n').filter((l) => /pdf\s*파일/i.test(l)).join(','));
   if (!out.methods.length && out.email) out.methods = ['이메일'];
-  if (out.name) out.name = out.name.replace(/\s*(?:담임|부|원로|은퇴)?\s*(?:목사|장로|전도사|강도사|선교사|집사|권사)님?$/, '');
+  if (out.name) out.name = out.name.replace(/\s*(?:담임|위임|전임|부|원로|은퇴)?\s*(?:목사|장로|전도사|강도사|선교사|집사|권사)님?$/, '');
+  if (out.role) out.role = roleName(out.role);
   if (out.rrn) {
     const d = out.rrn.match(/^\s*(?:19|20)?(\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})(?!\d)/); // 생년월일
     out.rrn = d ? d[1] + d[2].padStart(2, '0') + d[3].padStart(2, '0') : out.rrn.replace(/\D/g, '').slice(0, 7);

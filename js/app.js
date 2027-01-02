@@ -1,4 +1,4 @@
-import { TYPES, CERTS, MAX_CAREER, fieldsFor, prepare, missing, maskRrn, rrnHead, rrnOrOne, fullRrn, churchFull, presbyteryFull, DENOM, withoutDenom, printedChurch } from './certs.js';
+import { TYPES, CERTS, roleName, MAX_CAREER, fieldsFor, prepare, missing, maskRrn, rrnHead, rrnOrOne, fullRrn, churchFull, presbyteryFull, DENOM, withoutDenom, printedChurch } from './certs.js';
 import { preview, makePdf, readAsset } from './render.js';
 import * as G from './google.js';
 import { Ledger, DEFAULTS, TakenError, pad, parseNumber } from './ledger.js';
@@ -67,6 +67,7 @@ function field(f) {
     hint.textContent = rrnNote(); drawPick(pick);
     return el('div', {}, el('label', {}, f.label, input), hint, pick);
   }
+  if (f.key === 'role') input.onchange = () => { input.value = roleName(input.value); S.form.role = input.value; }; // 위임목사, 전임목사는 담임목사로
   if (f.key === 'church') return churchField(f, input);
   return el('label', { className: /addr|Addr|fact/.test(f.key) ? 'wide' : '' }, f.label, input);
 }
@@ -340,7 +341,7 @@ function showHits() {
     if (!people.length) people.push({ name: '', role: '', addr: '' });
     for (const p of people) {
       buttons.push(el('button', { type: 'button', className: 'hit', textContent: `${presbyteryFull(b.presbytery)} ${withoutDenom(churchFull(b.name))} · ${p.name || '(담임 없음)'} ${p.role} · ${b.addr}`, onclick: () => {
-        Object.assign(f, { church: b.name, presbytery: b.presbytery, churchAddr: b.addr, name: p.name, role: p.role || f.role, addr: p.addr });
+        Object.assign(f, { church: b.name, presbytery: b.presbytery, churchAddr: b.addr, name: p.name, role: roleName(p.role || f.role), addr: p.addr });
         Object.assign(f, { churchZip: b.zip, churchTel: b.tel || '', homeZip: p.zip || '' });
         if (!f.fax || f.fax === f.faxAuto) { f.fax = b.fax; f.faxAuto = b.fax; }
         fillPost();
@@ -488,7 +489,7 @@ async function issue(j) {
     const record = {
       발급일: ymd(j.date), 종류: j.type, 교회명: withoutDenom(printedChurch(f)), 노회: presbyteryFull(f.presbytery || f.ordPresbytery), 성명: f.name,
       '주민등록번호(가림)': hasRrn ? maskRrn(f.rrn) : '', 용도: f.purpose, 부수: f.copies, 받는방법: f.methods.join(', '), 받는곳: destText(f), 승인일시: stamp(), 승인자: G.currentAccount(),
-      신청글: f.source, 비고: [j.rrnFull && hasRrn ? '전체 번호로 발급' : '', f.role && CERTS[j.type].fields.some((x) => x.key === 'role') ? `직위: ${f.role.replace(/\//g, ' ')}` : '', differs(f) ? `주소록 이름: ${withoutDenom(churchFull(f.church))}` : ''].filter(Boolean).join(' / '), 처리ID: j.uid };
+      신청글: f.source, 비고: [j.rrnFull && hasRrn ? '전체 번호로 발급' : '', f.role && CERTS[j.type].fields.some((x) => x.key === 'role') ? `직위: ${roleName(f.role).replace(/\//g, ' ')}` : '', differs(f) ? `주소록 이름: ${withoutDenom(churchFull(f.church))}` : ''].filter(Boolean).join(' / '), 처리ID: j.uid };
     try { j.number = await S.ledger.claim(j.want?.year || j.date.getFullYear(), record, j.want?.n); } catch (e) {
       if (!(e instanceof TakenError)) throw e;
       j.want = null; // 확인한 뒤 그 사이에 다른 곳에서 쓴 경우

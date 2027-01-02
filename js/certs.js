@@ -140,10 +140,14 @@ export const rrnOrOne = (v) => { const d = rrnHead(v); return d.length === 6 ? `
 export const maskRrn = (v) => { const d = rrnHead(v); return d.length === 7 ? `${d.slice(0, 6)}-${d[6]}******` : d.length === 6 ? `${d}-*******` : ''; };
 export const fullRrn = (v) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length === 13 ? `${d.slice(0, 6)}-${d.slice(6)}` : ''; };
 
+/** 위임목사와 전임목사는 증명서에 담임목사로 적습니다. 부목사 등 다른 직위는 그대로 둡니다. */
+export const roleName = (v) => clean(v).replace(/(?<![가-힣])(?:위임|전임)\s*목사(?:님)?(?![가-힣])/g, '담임목사');
+
 /** 화면에 적은 값을 증명서에 찍을 값으로 바꿉니다. 전체 번호는 rrnFull 을 줄 때만 씁니다. */
 export function prepare(form, { rrnFull = '' } = {}) {
   const d = {};
   for (const k of ['church', 'churchAddr', 'name', 'sex', 'addr', 'role', 'presbytery', 'ordTitle', 'ordDate', 'ordPresbytery', 'payYear', 'payAmount', 'fact']) d[k] = clean(form[k]);
+  d.role = roleName(d.role);
   d.churchFull = printedChurch(form);
   d.presbyteryFull = presbyteryFull(d.presbytery);
   d.ordPresbyteryFull = presbyteryFull(d.ordPresbytery);

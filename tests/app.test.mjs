@@ -120,6 +120,7 @@ test('증명서 번호를 직접 고치면 꼭 그 번호로 발급하고, 이�
 test('증명서에 찍을 교회 이름을 주소록과 다르게 고칠 수 있음', async () => {
   const { ctx, g, page, errors } = await open(); await setup(page); await fill(page);
   const sheet = (re) => page.waitForFunction((r) => new RegExp(r).test(document.querySelector('#sheet svg').textContent), re);
+  await page.fill('[name=role]', '위임목사'); await sheet('담임목사'); await page.press('[name=role]', 'Tab'); assert.equal(await page.inputValue('[name=role]'), '담임목사');
   assert.equal(await page.inputValue('[name=churchPrint]'), '대한예수교장로회 시험교회');
   await page.uncheck('#denom'); assert.equal(await page.inputValue('[name=churchPrint]'), '시험교회');
   await page.waitForFunction(() => !document.querySelector('#sheet svg').textContent.includes('대한예수교장로회 시험'));
