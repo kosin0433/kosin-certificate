@@ -22,9 +22,22 @@ export function collect(w, O, asked) {
   };
   /** 글 머리에 적힌 작성 날짜와 시각. 댓글이나 아래 목록의 날짜는 보지 않습니다. 없으면 빈 값 */
   const moment = (t) => { const m = t.match(/(\d{4})[.\-/년]\s*(\d{1,2})[.\-/월]\s*(\d{1,2})[.일]?\s+(오전|오후|AM|PM)?\s*(\d{1,2}):(\d{2})/i); if (!m) return ''; const two = (v) => String(v).padStart(2, '0'); const h = m[4] ? (Number(m[5]) % 12) + (/오후|PM/i.test(m[4]) ? 12 : 0) : m[5]; return `${m[1]}.${two(m[2])}.${two(m[3])} ${two(h)}:${m[6]}`; };
+  const heads = (d) => [...d.querySelectorAll('.rd_hd,.read_header,.board_read,.board_read_header')].filter((e) => !e.closest('.fdb_lst,.feedback,.comment,#comment'));
+  const tidy = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+  /** 글 제목과 글을 올린 사람 */
+  const about = (d) => {
+    const out = { title: '', writer: '' };
+    for (const h of heads(d)) {
+      const mine = (q) => [...h.querySelectorAll(q)].filter((e) => !e.closest('.fdb_lst,.feedback,.comment,#comment,.bd_lst,.board_list,.xe_content,.et_vars'));
+      out.title ||= tidy(mine('h1,.title')[0]?.textContent);
+      out.writer ||= tidy(mine('.nick_name,.nick,.author,.writer,[class*="member_"]')[0]?.textContent)
+        || tidy([...(mine('.btm_area .side')[0]?.childNodes || [])].find((n) => n.nodeType === 3 && n.data.trim())?.data)
+        || tidy(mine('small').find((e) => /^by$/i.test(e.textContent.trim()))?.parentElement.querySelector('b')?.textContent);
+    }
+    return out;
+  };
   const posted = (d) => {
-    const heads = [...d.querySelectorAll('.rd_hd,.read_header,.board_read,.board_read_header')].filter((e) => !e.closest('.fdb_lst,.feedback,.comment,#comment'));
-    for (const h of heads) for (const e of h.querySelectorAll('.date,.regdate,.time,[title]')) { if (e.closest('.fdb_lst,.feedback,.comment,#comment,.bd_lst,.board_list,.xe_content,.et_vars')) continue; const v = moment(e.textContent) || moment(e.getAttribute('title') || ''); if (v) return v; }
+    for (const h of heads(d)) for (const e of h.querySelectorAll('.date,.regdate,.time,[title]')) { if (e.closest('.fdb_lst,.feedback,.comment,#comment,.bd_lst,.board_list,.xe_content,.et_vars')) continue; const v = moment(e.textContent) || moment(e.getAttribute('title') || ''); if (v) return v; }
     return '';
   };
   const srl = (h) => { const u = new URL(h, location.href); return u.origin === location.origin ? u.searchParams.get('document_srl') || (u.pathname.match(/\/(\d+)\/?$/) || [])[1] : 0; };
@@ -33,7 +46,7 @@ export function collect(w, O, asked) {
   const here = srl(location.href);
   const work = async () => {
     const sel = String(getSelection());
-    const single = () => ({ type: 'kosin-apply', text: (sel.length > 20 ? sel : read(document) || document.body.innerText).slice(0, 20000), url: here ? link(here) : location.origin + location.pathname, when: here ? posted(document) : '' });
+    const single = () => ({ type: 'kosin-apply', text: (sel.length > 20 ? sel : read(document) || document.body.innerText).slice(0, 20000), url: here ? link(here) : location.origin + location.pathname, when: here ? posted(document) : '', ...(here ? about(document) : {}) });
     if (here || sel.length > 20) return send(single());
     const seen = new Set(); const d = document;
     const day = (e) => { const t = e ? e.textContent.trim() : ''; const c = e?.getAttribute('title')?.trim() || ''; return moment(t) || moment(c) || moment(`${t} ${c}`) || t; }; // 목록에는 날짜만 보이고 시각은 숨은 설명에 있기도 함
@@ -43,8 +56,10 @@ export function collect(w, O, asked) {
         const n = srl(a.getAttribute('href')); const r = a.closest('tr,li'); const t = a.textContent.trim();
         if (!n || !r || r.matches('.notice') || /#/.test(a.getAttribute('href')) || !t || seen.has(n)) continue;
         seen.add(n);
-        const no = r.querySelector('td.no, .no, .num, .number') || r.children[[...(r.closest('table') || r).querySelectorAll('thead th, tr:first-child th')].findIndex((h) => /^(번호|no\.?)$/i.test(h.textContent.trim()))] || [...r.children].find((c) => /^\s*\d{1,7}\s*$/.test(c.textContent) && !c.contains(a));
-        out.set(n, { url: link(n), title: t, no: (no ? no.textContent : '').replace(/\D/g, '').slice(0, 7), when: day(r.querySelector('.time,.date,.regdate')), replied: !!r.querySelector('.replyNum,.replyAndTrackback,.cmt,.comment') });
+        const under = (re) => r.children[[...(r.closest('table') || r).querySelectorAll('thead th, tr:first-child th')].findIndex((h) => re.test(h.textContent.trim()))];
+        const who = r.querySelector('.author, .writer, .nick_name, .nick, [class*="member_"]') || under(/^(글쓴이|작성자|신청인|닉네임|이름)$/);
+        const no = r.querySelector('td.no, .no, .num, .number') || under(/^(번호|no\.?)$/i) || [...r.children].find((c) => /^\s*\d{1,7}\s*$/.test(c.textContent) && !c.contains(a));
+        out.set(n, { url: link(n), title: t, writer: who && !who.contains(a) ? tidy(who.textContent) : '', no: (no ? no.textContent : '').replace(/\D/g, '').slice(0, 7), when: day(r.querySelector('.time,.date,.regdate')), replied: !!r.querySelector('.replyNum,.replyAndTrackback,.cmt,.comment') });
       }
       return [...out.values()];
     };
@@ -77,11 +92,11 @@ export function collect(w, O, asked) {
     for (const [i, x] of todo.entries()) {
       if (last + PAUSE > Date.now()) await rest(last + PAUSE, alive);
       if (!alive()) return;
-      let t = ''; let at = '';
-      try { const d = await get(x.url, halt.signal); t = read(d); at = posted(d); } catch (e) { stopped = e.message; } finally { last = Date.now(); }
+      let t = ''; let at = ''; let who = {};
+      try { const d = await get(x.url, halt.signal); t = read(d); at = posted(d); who = about(d); } catch (e) { stopped = e.message; } finally { last = Date.now(); }
       if (!alive()) return;
       blank = t ? 0 : blank + 1; if (!stopped && blank > 1) stopped = '빈 화면'; // 막는 화면일 수 있음
-      tell([{ ...x, text: t, when: at || x.when }], todo.length - i - 1);
+      tell([{ ...x, text: t, when: at || x.when, title: who.title || x.title, writer: who.writer || x.writer }], todo.length - i - 1);
       if (stopped) return;
     }
   };

@@ -3,7 +3,7 @@ import { preview, makePdf, readAsset } from './render.js';
 import * as G from './google.js';
 import { Ledger, DEFAULTS, TakenError, GoneError, REDONE, pad, parseNumber } from './ledger.js';
 import { parseApplication, hideRrn, bookmarklet, listen } from './apply.js';
-import { guess } from './guess.js';
+import { guess, inferWho } from './guess.js';
 import { measureTilt, rotate } from './straighten.js';
 import { readScan, sealSize } from './scan.js';
 import { parseAddressBook, search } from './address.js';
@@ -416,7 +416,7 @@ async function draw() {
 }
 
 // ---------------------------------------------------------------- 신청 글
-function fillFrom(raw, url = '', at = '') {
+function fillFrom(raw, url = '', at = '', post = {}) {
   if (locked()) { notice('지금 쓰던 증명서를 마치고 「새로 쓰기」를 누른 다음 신청 글을 가져와 주세요.', true); return; }
   const a = parseApplication(raw);
   $('applyText').value = a.text; $('applyWhen').textContent = at;
@@ -430,11 +430,28 @@ function fillFrom(raw, url = '', at = '') {
   if (a.postAddr) { const p = splitZip(a.postAddr); Object.assign(S.form.post, { addr: p.addr, zip: p.zip || a.zip || '' }); }
   S.form.applicant = a.to || ''; S.form.post.tel = a.tel || '';
   if (a.postAddr) S.form.post.to = a.to || a.name || '';
-  fillPost();
+  fillWho(a, post); fillPost();
   if (a.types.length) { S.types = new Set(a.types); [S.shown] = a.types; }
   clearFull(); showTab('make'); drawTypes(); drawFields(); draw();
   const only6 = S.form.rrnAuto ? '\n생년월일만 있어 주민등록번호 뒷자리 첫 숫자에 1을 넣었습니다.' : '';
-  notice(a.church ? `신청 글에서 칸을 채웠습니다. 맞는지 확인해 주세요.${only6}` : '신청 글에서 교회명을 찾지 못했습니다. 칸을 직접 채워 주세요.', !a.church);
+  notice(S.form.church ? `신청 글에서 칸을 채웠습니다. 맞는지 확인해 주세요.${only6}` : '신청 글에서 교회명을 찾지 못했습니다. 칸을 직접 채워 주세요.', !S.form.church);
+}
+/** 글에 교회나 성명이 없으면 신청인을 보고 주소록에서 찾아 넣고, 짐작한 것임을 보여 줍니다. */
+function fillWho(a, post) {
+  const out = $('whoBox'); out.hidden = true; out.replaceChildren(); const w = inferWho(a, { ...post, book: S.book, records: pastRecords() }); if (!w) return;
+  const f = S.form; const lack = [a.church ? '' : '교회', a.name ? '' : '성명'].filter(Boolean).join('와 '); const by = w.who ? `신청인 「${w.who}」` : '제목';
+  const put = (p) => {
+    if (!a.church) f.church = p.church; if (!a.presbytery) f.presbytery = p.presbytery || ''; if (!a.name) f.name = p.name; if (!a.role && p.role) f.role = p.role;
+    if (p.book) { if (!a.churchAddr) f.churchAddr = p.book.addr; Object.assign(f, { churchZip: p.book.zip, churchTel: p.book.tel || '' }); if (!f.fax) { f.fax = p.book.fax; f.faxAuto = p.book.fax; } }
+    if (!a.addr && p.addr) f.addr = p.addr;
+  };
+  const say = (t, ...more) => { out.hidden = false; out.replaceChildren(el('p', { textContent: t }), ...more); };
+  const line = (p) => `${[presbyteryFull(p.presbytery), p.church, p.name, p.role].filter(Boolean).join(' ')} (${p.from})`;
+  const told = (p) => `신청 글에 ${lack} 정보가 없어 ${p.pastor ? `${by}의 교회를 찾아 담임목사를` : `${by}(으)로 ${p.from}에서 찾아`} 넣었습니다. 본인의 증명서가 맞는지 꼭 확인해 주세요.`;
+  if (w.found) { put(w.found); say(told(w.found)); return; }
+  if (w.church) f.church = w.church;
+  if (w.picks.length) say(`신청 글에 ${lack} 정보가 없습니다. ${by}(으)로 찾은 분이 여럿이니 맞는 분을 눌러 주세요.`, ...w.picks.map((p) => el('button', { type: 'button', className: 'hit', textContent: line(p), onclick: () => { put(p); fillPost(); drawFields(); draw(); say(told(p)); } })));
+  else say(`신청 글에 ${lack} 정보가 없고, ${by}(으)로도 주소록에서 찾지 못했습니다. 직접 적어 주세요.`);
 }
 
 // ---------------------------------------------------------------- 발급
@@ -593,7 +610,7 @@ function drawResult() {
 function clearAll() {
   if (S.jobs.some((j) => !j.done) && S.jobs.length) { notice('아직 끝나지 않은 발급이 있습니다. 「이어서 발급」을 먼저 눌러 주세요.', true); return false; }
   S.jobs = []; S.again = null; drawAgain(); S.form = blankForm(); S.types = new Set(['소속']); S.shown = '소속'; $('certNo').value = '';
-  $('applyText').value = ''; $('applyWhen').textContent = ''; clearFull(); drawResult(); drawTypes(); drawFields(); draw(); notice('');
+  $('applyText').value = ''; $('applyWhen').textContent = ''; $('whoBox').hidden = true; clearFull(); drawResult(); drawTypes(); drawFields(); draw(); notice('');
   return true;
 }
 function reset() {
@@ -812,20 +829,22 @@ function drawInbox() {
   $('inboxTrashText').textContent = `휴지통 보기${Inbox.trashList().length ? ` (${Inbox.trashList().length})` : ''}`;
   $('inboxForget').hidden = !bin || !gone; $('inboxForget').textContent = `완전히 지운 글 ${gone}건 다시 불러올 수 있게 하기`;
   const all = (bin ? Inbox.trashList() : [...Inbox.manualList(), ...Inbox.boardList()]).map((x) => ({ ...x, a: parseApplication(x.text), done: S.rows.filter((r) => Inbox.postKey(r.신청글) === Inbox.postKey(x.source) && !['취소', REDONE, '작성중'].includes(r.상태)).map((r) => r.발급번호) }));
+  const past = pastRecords(); for (const x of all) if (x.text && !x.manual) { const w = inferWho(x.a, { title: x.title, writer: x.writer, book: S.book, records: past }); if (w) { x.church = x.a.church ? '' : w.found?.church || w.church; x.name = x.a.name ? '' : w.found?.name || ''; } }
   const list = all.filter((x) => !$('inboxNew').checked || !x.done.length);
   S.shownInbox = list.map((x) => x.source); S.picked = new Set(S.shownInbox.filter((k) => S.picked.has(k))); // 보이지 않는 것은 지워지지 않게
   $('inboxHint').textContent = bin ? `지운 신청 ${all.length}건 가운데 ${list.length}건을 보여 줍니다.\n되돌리면 신청함으로 돌아갑니다. 완전히 지우면 되돌릴 수 없습니다.` : ['kosin.org의 증명서신청 목록에서 북마크를 누르면 제목이 들어옵니다. 읽을 글을 체크해 읽어 오세요. 한 번에 10건까지 하나씩 천천히 읽습니다. 신청자가 글을 고쳤으면 「다시 읽기」를 누르세요. 앞의 내용은 새 내용으로 바뀝니다.',
     all.length ? `신청 ${all.length}건 가운데 ${list.length}건을 보여 줍니다.` : '아직 불러온 신청이 없습니다.'].join('\n');
   const b = (t, f) => el('button', { type: 'button', textContent: t, onclick: f });
   $('inboxRows').replaceChildren(...list.map((x) => el('tr', {},
-    ...[dots(x.when) + (x.manual ? ' 넣음' : ''), x.by ? `${x.kind} (${x.by})` : x.no ? `${x.kind} ${x.no}번` : x.kind, x.a.to || x.title || '', x.a.church || '', x.a.name || '', x.a.types.join(', '), x.a.methods.join(', '),
+    ...[dots(x.when) + (x.manual ? ' 넣음' : ''), x.by ? `${x.kind} (${x.by})` : x.no ? `${x.kind} ${x.no}번` : x.kind, x.title || '', x.a.to || x.writer || '', x.a.church || x.church || '', x.a.name || x.name || '', x.a.types.join(', '), x.a.methods.join(', '),
       bin ? `${when(x.trashed).slice(5).replace('-', '.')} 지움` : !x.text ? `읽기 전${x.replied ? ' (댓글 있음)' : ''}` : `${x.done.length ? '발급 완료' : '새 신청'}${x.changed ? ` (${when(x.changed).slice(5, 10).replace('-', '.')} 내용 바뀜)` : ''}`].map((v, i) => {
-      const td = i === 7 ? el('td', {}, el('span', { className: `st ${bin || x.done.length ? 'ok' : x.text ? '' : 'wait'}`, textContent: v })) : el('td', { textContent: v }); td.dataset.name = ['신청한 때', '어디서', '신청인', '교회', '성명', '증명서', '받는 방법', '상태'][i];
-      if (i === 7 && x.done.length) { td.title = `${x.done.join(', ')}호`; td.className = 'done'; }
+      const td = i === 8 ? el('td', {}, el('span', { className: `st ${bin || x.done.length ? 'ok' : x.text ? '' : 'wait'}`, textContent: v })) : el('td', { textContent: v }); td.dataset.name = ['신청한 때', '어디서', '제목', '신청인', '교회', '성명', '증명서', '받는 방법', '상태'][i];
+      if ((i === 4 && x.church) || (i === 5 && x.name)) td.append(el('span', { className: 'maybe', textContent: '추정', title: '글에 없어 신청인이나 제목으로 찾은 것입니다.' }));
+      if (i === 8 && x.done.length) { td.title = `${x.done.join(', ')}호`; td.className = 'done'; }
       if (i === 0) { const c = el('input', { type: 'checkbox', checked: S.picked.has(x.source), onchange: () => { if (c.checked) S.picked.add(x.source); else S.picked.delete(x.source); syncPicked(); } }); c.setAttribute('aria-label', `${x.a.church || ''} ${x.a.name || ''} 신청 고르기`); td.prepend(c); }
       return td;
     }),
-    bin ? el('td', {}, b('되돌리기', () => restoreInbox([x.source])), b('완전히 지우기', () => purgeInbox([x.source], [x.a.church, x.a.name].filter(Boolean).join(' ')))) : el('td', {}, x.text ? b('이 신청으로 만들기', () => fillFrom(x.text, x.source, whenText(x))) : b('글 읽어 오기', () => readPosts([x.source])), ...(x.text && !x.manual ? [b('다시 읽기', () => readPosts([x.source]))] : []), ...(x.manual ? [b('고치기', () => openManual(x))] : []), b('지우기', () => removeInbox([x.source], [x.a.church, x.a.name].filter(Boolean).join(' ')))))));
+    bin ? el('td', {}, b('되돌리기', () => restoreInbox([x.source])), b('완전히 지우기', () => purgeInbox([x.source], [x.a.church, x.a.name].filter(Boolean).join(' ')))) : el('td', {}, x.text ? b('이 신청으로 만들기', () => fillFrom(x.text, x.source, whenText(x), x.manual ? {} : { title: x.title, writer: x.writer })) : b('글 읽어 오기', () => readPosts([x.source])), ...(x.text && !x.manual ? [b('다시 읽기', () => readPosts([x.source]))] : []), ...(x.manual ? [b('고치기', () => openManual(x))] : []), b('지우기', () => removeInbox([x.source], [x.a.church, x.a.name].filter(Boolean).join(' ')))))));
   syncPicked();
 }
 /** 읽어 올 글. 고른 것 가운데 안 읽은 글이 있으면 그것만, 모두 읽은 글이면 다시 읽어 바뀐 내용을 받습니다. */
@@ -948,11 +967,11 @@ function receivePosts(items, { left, stopped, id }) {
   drawInbox(); saveBoard(); // 도중에 창을 닫아도 남도록 읽을 때마다 저장
 }
 /** 글 하나를 연 화면에서 누른 경우. 신청함에 있는 글이면 지금 내용으로 바꿔 둡니다. 일부만 골라 온 것이면 두지 않습니다. */
-function receiveOne(raw, url, at) {
+function receiveOne(raw, url, at, post = {}) {
   const x = inBoard(url); const text = hideRrn(raw);
   if (x && x.text !== text && (!x.text || parseApplication(text).count >= parseApplication(x.text).count)) { Inbox.addBoard([markChanged({ ...x, text })]); if (G.signedIn()) Inbox.syncBoard().catch(() => {}); }
   if (x && at && x.when !== at) { Inbox.addBoard([{ ...inBoard(url), when: at }]); if (G.signedIn()) Inbox.syncBoard().catch(() => {}); }
-  fillFrom(raw, url, whenText({ when: at || x?.when }));
+  fillFrom(raw, url, whenText({ when: at || x?.when }), { title: post.title || x?.title || '', writer: post.writer || x?.writer || '' });
 }
 
 // ---------------------------------------------------------------- 설정
