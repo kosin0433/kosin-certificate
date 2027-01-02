@@ -570,7 +570,7 @@ async function issue(j) {
     j.paperSaved = true;
   }
   await S.ledger.update(j.uid, { 상태: '발급', PDF: j.link });
-  if (j.again) { await S.ledger.retire(j.again.row, j.number, ymd(today())); await markOldFiles(j.again.row).catch(() => {}); }
+  if (j.again) { await S.ledger.retire(j.again.row, j.number, ymd(today())); if (j.again.same) await markOldFiles(j.again.row).catch(() => {}); } // 새 번호면 두 증명서를 모두 그대로 보관
   j.done = true; j.rrnFull = '';
 }
 const approve = () => run('발급하는 중입니다. 창을 닫지 마세요.', async () => {
@@ -811,11 +811,14 @@ function drawRows() {
       act.push(b('이메일', () => mailRow(r)));
       for (const m of remaining(r)) act.push(b(`${m} 완료`, () => changeRow(r, `${r.발급번호}호를 ${m}(으)로 보낸 것으로 적을까요?`, sentChange(stamp(), m))));
     }
+    if (movedTo(r) && onPaper(methodsOf(r))) act.push(b('인쇄용', () => paperRow(r)));
     if (['발급', '일부 발송', '발송'].includes(r.상태)) act.push(b('다시 발급', () => askAgain([r])));
     if (!['취소', REDONE].includes(r.상태)) act.push(b('취소', () => changeRow(r, `${r.발급번호}호를 취소할까요? 이 번호는 다시 쓰지 않습니다.`, { 상태: '취소' })));
-    return el('tr', { className: ['취소', REDONE].includes(r.상태) ? 'void' : '' }, ...[r.발급번호, r.발급일, r.종류, r.교회명, r.성명, r.받는방법, r.상태, r.발송기록].map((v, i) => (i === 6 && v && !['취소', REDONE].includes(v) ? el('td', {}, el('span', { className: `st ${v === '발송' ? 'ok' : ''}`, textContent: v })) : el('td', { textContent: v }))), el('td', {}, ...act));
+    return el('tr', { className: ['취소', REDONE].includes(r.상태) && !movedTo(r) ? 'void' : '' }, ...[r.발급번호, r.발급일, r.종류, r.교회명, r.성명, r.받는방법, movedTo(r) ? '보관' : r.상태, r.발송기록].map((v, i) => (i === 6 && v && !['취소', REDONE].includes(v) ? el('td', {}, el('span', { className: `st ${['발송', '보관'].includes(v) ? 'ok' : ''}`, textContent: v }), ...(movedTo(r) ? [el('span', { className: 'moved', textContent: `새 번호 ${movedTo(r)}` })] : [])) : el('td', { textContent: v }))), el('td', {}, ...act));
   }));
 }
+/** 새 번호로 다시 발급한 앞의 증명서이면 그 새 번호. 이때는 앞의 것도 지운 것처럼 보이지 않게 합니다. */
+const movedTo = (r) => { const n = r.상태 === REDONE ? r.비고.match(/(\d{4}-\d{4})호로 다시 발급/)?.[1] : ''; return n && n !== r.발급번호 ? n : ''; };
 const changeRow = (r, ask, change) => window.confirm(ask) && run('발급대장을 고치는 중입니다.', async () => { await S.ledger.update(r.처리ID, change); await loadRows(); return '발급대장을 고쳤습니다.'; });
 const paperRow = (r) => run('인쇄용 PDF를 가져오는 중입니다.', async () => {
   const f = await G.findByRole(`print-${r.처리ID}`);
