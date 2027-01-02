@@ -1,15 +1,15 @@
 // 카톡이나 메모처럼 칸 이름 없이 쓴 글에서 신청 내용을 알아냅니다. 글은 이 창 안에서만 읽고 밖으로 보내지 않습니다.
 // 글에 없어서 주소록이나 짐작으로 채운 칸은 why 에 까닭을 적어, 사람이 보고 확인할 수 있게 합니다.
-import { TYPES } from './certs.js';
+import { TYPES, roleName } from './certs.js';
 import { METHODS } from './delivery.js';
 import { parseApplication } from './apply.js';
 import { churchKey, presbyteryKey } from './keys.js';
 
-const TITLE = '(?:담임|부|원로|은퇴|위임|임시|협동|교육|기관|선교)?\\s*(?:목사|강도사|전도사|선교사)';
+const TITLE = '(?:담임|부|원로|은퇴|위임|전임|임시|협동|교육|기관|선교)?\\s*(?:목사|강도사|전도사|선교사)';
 const OTHER = '장로|집사|권사|사모|간사|사무장|사무원|성도|청년|실장|국장|과장|직원';
 const SURNAME = '김이박최정강조윤장임한오서신권황안송류유전홍고문양손배백허남심노하곽성차주우구민진지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국어은편용라나봉사부태피';
 // 이름처럼 보이지만 이름이 아닌 말
-const NOT_NAME = /^(안녕|감사|부탁|신청|소속|재직|대표|직인|경력|안수|사례|사실|증명|발급|전화|우편|팩스|이메일|메일|기부|은행|연말|주소|주민|서류|제출|필요|보내|원본|사본|오늘|내일|이번|지난|주세요|전도|강도|선교|담임|위임|원로|은퇴|임시|교회|노회|총회|고신|생년|성함|성명|이름|연락|용도|부수|한부|한통|두부|두통|세부|세통|하나|이고|이며|입니|인데|인터|정도|고맙|수고|양식|문의|여기|저희|우리|기타|조회|등기|전체|번호|방법|급하|급히|성도|사모|간사|장로|집사|권사|하나|소득|세무|구청|시청|학교|법원|공단|보험|대출|비자|여권|차량|장학|제가|제출|이상|아래|위의|사무|남편|아내|모두|각각|주일|주중|우체국|월요|화요|수요|목요|금요|토요|일요)/;
+const NOT_NAME = /^(안녕|감사|부탁|신청|소속|재직|대표|직인|경력|안수|사례|사실|증명|발급|전화|우편|팩스|이메일|메일|기부|은행|연말|주소|주민|서류|제출|필요|보내|원본|사본|오늘|내일|이번|지난|주세요|전도|강도|선교|담임|위임|전임|원로|은퇴|임시|교회|노회|총회|고신|생년|성함|성명|이름|연락|용도|부수|한부|한통|두부|두통|세부|세통|하나|이고|이며|입니|인데|인터|정도|고맙|수고|양식|문의|여기|저희|우리|기타|조회|등기|전체|번호|방법|급하|급히|성도|사모|간사|장로|집사|권사|하나|소득|세무|구청|시청|학교|법원|공단|보험|대출|비자|여권|차량|장학|제가|제출|이상|아래|위의|사무|남편|아내|모두|각각|주일|주중|우체국|월요|화요|수요|목요|금요|토요|일요)/;
 const isName = (w) => !NOT_NAME.test(w) && !new RegExp(`(?:${OTHER}|목사|강도사|전도사|선교사)$`).test(w);
 const COUNT = { 한: 1, 하나: 1, 두: 2, 둘: 2, 세: 3, 셋: 3, 석: 3, 네: 4, 넷: 4, 넉: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10 };
 const NUM = '(\\d{1,2}|한|하나|두|둘|세|셋|석|네|넷|넉|다섯|여섯|일곱|여덟|아홉|열)';
@@ -164,5 +164,5 @@ export function guess(raw, { book = [], records = [], year = new Date().getFullY
   let purpose = a.purpose || purposeIn(body); if (!purpose) { purpose = '기타'; why.purpose = '용도가 없어 기타로 넣었습니다'; }
   let copies = a.copies ? a.copies.replace(/^\D*(\d+)\D*$/, '$1') : copiesIn(body, types); if (!copies) { copies = '1'; why.copies = '부수가 없어 1부로 넣었습니다'; }
   const memo = t.split(/[\n.!~]+/).map((s) => s.trim()).filter((s) => /급(?:해|하|히|함|합|건)|까지|전체\s*번호|뒷자리|번호\s*다\s*나오/.test(s)).join(' / ').slice(0, 200);
-  return { ...a, church, presbytery, name, role, types, methods: method, purpose, copies, email, fax, tel: phones(a.tel || '').tel || ph.tel, zip, postAddr: addr, memo, to: a.to || receiver || others.find((o) => o.name !== name)?.name || '', rrn, why };
+  return { ...a, church, presbytery, name, role: roleName(role), types, methods: method, purpose, copies, email, fax, tel: phones(a.tel || '').tel || ph.tel, zip, postAddr: addr, memo, to: a.to || receiver || others.find((o) => o.name !== name)?.name || '', rrn, why };
 }

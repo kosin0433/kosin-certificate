@@ -1,4 +1,4 @@
-import { TYPES, CERTS, MAX_CAREER, fieldsFor, prepare, missing, maskRrn, rrnHead, rrnOrOne, fullRrn, churchFull, presbyteryFull, DENOM, withoutDenom, printedChurch } from './certs.js';
+import { TYPES, CERTS, roleName, MAX_CAREER, fieldsFor, prepare, missing, maskRrn, rrnHead, rrnOrOne, fullRrn, churchFull, presbyteryFull, DENOM, withoutDenom, printedChurch } from './certs.js';
 import { preview, makePdf, readAsset } from './render.js';
 import * as G from './google.js';
 import { Ledger, DEFAULTS, TakenError, pad, parseNumber } from './ledger.js';
@@ -253,26 +253,49 @@ async function matchSeal(redraw = false) {
 function churchField(f, input) {
   const form = S.form;
   const print = el('input', { name: 'churchPrint', autocomplete: 'off' });
-  const denom = el('input', { type: 'checkbox', id: 'denom' });
+  const denom = el('input', { type: 'checkbox', id: 'denom' }); const hint = el('p', { id: 'printHint', className: 'hint' });
   const sync = () => {
     if (document.activeElement !== print) print.value = printedChurch(form);
-    print.placeholder = printedChurch(form);
+    print.placeholder = printedChurch(form); hint.textContent = form.printFrom || '';
     denom.checked = printedChurch(form) ? printedChurch(form).startsWith(DENOM) : !form.noDenom;
   };
-  input.oninput = () => { form.church = input.value; sync(); showHits(); later(); };
-  print.oninput = () => { form.churchPrint = print.value; sync(); later(); };
+  S.syncPrint = sync;
+  input.oninput = () => { form.church = input.value; if (form.printAuto) Object.assign(form, { churchPrint: '', printFrom: '', printKey: '' }); sync(); showHits(); later(); };
+  print.oninput = () => { form.churchPrint = print.value; form.printAuto = false; form.printFrom = ''; sync(); later(); };
   print.onblur = sync;
   denom.onchange = () => {
+    const past = form.printPast || ''; const bare = withoutDenom(printedChurch(form));
     form.noDenom = !denom.checked;
-    if (form.churchPrint?.trim()) form.churchPrint = `${denom.checked ? `${DENOM} ` : ''}${withoutDenom(form.churchPrint)}`;
+    form.churchPrint = !bare ? '' : !denom.checked ? bare : past.startsWith(DENOM) && withoutDenom(past) === bare ? past : `${DENOM} ${bare}`; // 다시 켜면 (고신)까지 전에 찍은 대로
+    form.printAuto = !bare; form.printFrom = '';
     sync(); later();
   };
   sync();
   const out = document.createDocumentFragment();
   out.append(el('label', {}, '교회명 (주소록에서 찾기)', input),
     el('div', { className: 'wide' }, el('label', {}, '증명서에 찍을 교회 이름 (고칠 수 있습니다)', print),
-      el('label', { className: 'check' }, denom, ' 앞에 「대한예수교장로회」 붙이기')));
+      el('label', { className: 'check' }, denom, ' 앞에 「대한예수교장로회」 붙이기'), hint));
   return out;
+}
+/** 전에 증명서에 찍은 교회 이름. 새 기록이 먼저입니다. 모양(대한예수교장로회, (고신))을 알 수 있는 기록만 씁니다. */
+const pastNames = () => [
+  ...S.rows.filter((r) => !['취소', '작성중'].includes(r.상태)).map((r) => ({
+    at: [r.교회명, r.비고.match(/주소록 이름: (.+)$/)?.[1]], p: r.노회, name: r.비고.match(/찍은 이름: ([^/]+?)(?: \/|$)/)?.[1] || (r.교회명.startsWith('(') ? DENOM + r.교회명 : ''), from: `발급대장의 ${r.발급번호}호` })),
+  ...Vault.list().map((x) => ({ at: [x.c], p: x.p, name: x.c.startsWith(DENOM) ? x.c : '', from: '예전 발급대장' })),
+  ...Seals.names().map((x) => ({ at: [x.church], p: x.presbytery, name: /^대한예수교장노회/.test(x.church) ? '' : x.church, from: '예전 직인증명서' })),
+].filter((x) => x.name);
+/** 그 교회에 전에 찍은 이름을 기본값으로 넣습니다. 직접 고친 이름은 바꾸지 않고, 이름이 같은 다른 노회의 교회와 섞지 않습니다. */
+function recallChurch() {
+  const f = S.form; if (locked() || f.printAuto === false) return;
+  const k = Seals.churchKey(f.church); const p = Seals.presbyteryKey(f.presbytery);
+  const key = [k, p, S.rows.length, Vault.list().length, Seals.count()].join('|'); if (f.printKey === key) return;
+  const same = k ? pastNames().filter((x) => x.at.some((c) => Seals.churchKey(c) === k)) : [];
+  const where = new Set(same.map((x) => Seals.presbyteryKey(x.p)).filter(Boolean));
+  const mine = p ? same.filter((x) => Seals.presbyteryKey(x.p) === p) : where.size <= 1 ? same : [];
+  const old = mine[0] || (p && !where.size ? same[0] : null);
+  Object.assign(f, { printKey: key, printAuto: true, printPast: old?.name || '', churchPrint: old?.name || '',
+    printFrom: old ? `${old.from}에 적힌 이름을 넣었습니다.` : !k ? '' : !p && where.size > 1 ? '이름이 같은 교회가 여러 노회에 있습니다. 소속노회를 적으면 전에 찍은 이름을 찾습니다.' : '' });
+  S.syncPrint?.();
 }
 /** 증명서 이름이 주소록에서 찾은 이름과 다르면 발급대장 비고에 남깁니다. */
 const differs = (f) => Boolean(f.church?.trim()) && withoutDenom(churchFull(f.church)) !== withoutDenom(printedChurch(f));
@@ -316,7 +339,7 @@ function drawFields() {
 }
 /** 우편 주소 칸을 채웁니다. 손으로 적은 칸은 두고, 비었거나 자동으로 넣었던 칸만 바꿉니다. */
 function fillPost(kind) {
-  const f = S.form;
+  recallChurch(); const f = S.form;
   if (kind) { f.postKind = kind; f.post.addr = ''; f.post.zip = ''; }
   const home = f.postKind === 'home';
   const from = splitZip(home ? f.addr : f.churchAddr);
@@ -340,7 +363,7 @@ function showHits() {
     if (!people.length) people.push({ name: '', role: '', addr: '' });
     for (const p of people) {
       buttons.push(el('button', { type: 'button', className: 'hit', textContent: `${presbyteryFull(b.presbytery)} ${withoutDenom(churchFull(b.name))} · ${p.name || '(담임 없음)'} ${p.role} · ${b.addr}`, onclick: () => {
-        Object.assign(f, { church: b.name, presbytery: b.presbytery, churchAddr: b.addr, name: p.name, role: p.role || f.role, addr: p.addr });
+        Object.assign(f, { church: b.name, presbytery: b.presbytery, churchAddr: b.addr, name: p.name, role: roleName(p.role || f.role), addr: p.addr });
         Object.assign(f, { churchZip: b.zip, churchTel: b.tel || '', homeZip: p.zip || '' });
         if (!f.fax || f.fax === f.faxAuto) { f.fax = b.fax; f.faxAuto = b.fax; }
         fillPost();
@@ -374,7 +397,7 @@ const later = () => { clearTimeout(timer); timer = setTimeout(draw, 200); };
 const paperView = () => onPaper(S.form.methods) && (S.paperView || !asPdf(S.form.methods));
 const imagesFor = (form, paper = paperView()) => ({ letterhead: paper ? null : S.images.letterhead, seal: S.images.seal, churchSeal: form.churchSeal });
 async function draw() {
-  matchSeal(); recall(); recallFull();
+  recallChurch(); matchSeal(); recall(); recallFull();
   const me = ++turn;
   const types = TYPES.filter((t) => S.types.has(t));
   if (!S.types.has(S.shown)) [S.shown] = types;
@@ -488,7 +511,7 @@ async function issue(j) {
     const record = {
       발급일: ymd(j.date), 종류: j.type, 교회명: withoutDenom(printedChurch(f)), 노회: presbyteryFull(f.presbytery || f.ordPresbytery), 성명: f.name,
       '주민등록번호(가림)': hasRrn ? maskRrn(f.rrn) : '', 용도: f.purpose, 부수: f.copies, 받는방법: f.methods.join(', '), 받는곳: destText(f), 승인일시: stamp(), 승인자: G.currentAccount(),
-      신청글: f.source, 비고: [j.rrnFull && hasRrn ? '전체 번호로 발급' : '', f.role && CERTS[j.type].fields.some((x) => x.key === 'role') ? `직위: ${f.role.replace(/\//g, ' ')}` : '', differs(f) ? `주소록 이름: ${withoutDenom(churchFull(f.church))}` : ''].filter(Boolean).join(' / '), 처리ID: j.uid };
+      신청글: f.source, 비고: [j.rrnFull && hasRrn ? '전체 번호로 발급' : '', f.role && CERTS[j.type].fields.some((x) => x.key === 'role') ? `직위: ${f.role.replace(/\//g, ' ')}` : '', printedChurch(f) ? `찍은 이름: ${printedChurch(f).replace(/\//g, ' ')}` : '', differs(f) ? `주소록 이름: ${withoutDenom(churchFull(f.church))}` : ''].filter(Boolean).join(' / '), 처리ID: j.uid };
     try { j.number = await S.ledger.claim(j.want?.year || j.date.getFullYear(), record, j.want?.n); } catch (e) {
       if (!(e instanceof TakenError)) throw e;
       j.want = null; // 확인한 뒤 그 사이에 다른 곳에서 쓴 경우
@@ -550,13 +573,27 @@ function drawResult() {
         el('button', { type: 'button', className: pdf ? 'primary' : '', textContent: '이메일 보내기', onclick: () => openMail({ to: S.form.methods.includes('이메일') ? S.form.email : '', church: printedChurch(S.form), purpose: S.form.purpose, files: done.map((j) => ({ name: j.name, bytes: j.bytes, uid: j.uid, number: j.number, type: j.type, full: j.full })) }) }),
         ...(S.form.methods.includes('우편') ? [el('button', { type: 'button', textContent: '우편 주소 라벨', onclick: () => openLabels([{ ...S.form.post, numbers: done.map((j) => j.number) }]) })] : []),
         el('button', { type: 'button', textContent: '게시판 댓글 문구 복사', onclick: () => run('', async () => { await navigator.clipboard.writeText(text); return '댓글 문구를 복사했습니다.'; }) })] : [])),
-    ...(done.length ? [el('p', { className: 'hint', textContent: '인쇄할 때는 용지 A4, 배율 100%(기본값)로 두세요. 레터지 종이에 맞는 실제 크기로 나옵니다.' })] : []));
+    ...(done.length ? [el('p', { className: 'hint', textContent: '인쇄할 때는 용지 A4, 배율 100%(기본값)로 두세요. 레터지 종이에 맞는 실제 크기로 나옵니다.' })] : []),
+    ...(done.length === S.jobs.length ? [el('div', { className: 'actions finish' }, el('button', { type: 'button', id: 'finish', className: 'primary', textContent: '완료', onclick: finish }), el('span', { className: 'hint', textContent: '칸을 모두 비우고 신청함으로 갑니다.' }))] : []));
+}
+/** 쓰던 내용을 비웁니다. 끝나지 않은 발급이 있으면 비우지 않습니다. */
+function clearAll() {
+  if (S.jobs.some((j) => !j.done) && S.jobs.length) { notice('아직 끝나지 않은 발급이 있습니다. 「이어서 발급」을 먼저 눌러 주세요.', true); return false; }
+  S.jobs = []; S.form = blankForm(); S.types = new Set(['소속']); S.shown = '소속'; $('certNo').value = '';
+  $('applyText').value = ''; $('applyWhen').textContent = ''; clearFull(); drawResult(); drawTypes(); drawFields(); draw(); notice('');
+  return true;
 }
 function reset() {
-  if (S.jobs.some((j) => !j.done) && S.jobs.length) { notice('아직 끝나지 않은 발급이 있습니다. 「이어서 발급」을 먼저 눌러 주세요.', true); return; }
-  S.jobs = []; S.form = blankForm(); S.types = new Set(['소속']); S.shown = '소속'; $('certNo').value = '';
-  if (S.ledger && G.signedIn()) run('', async () => { await refreshNo(); draw(); });
-  $('applyText').value = ''; $('applyWhen').textContent = ''; clearFull(); drawResult(); drawTypes(); drawFields(); draw(); notice('');
+  if (clearAll() && S.ledger && G.signedIn()) run('', async () => { await refreshNo(); draw(); });
+}
+/** 발급과 보내기를 마친 뒤: 칸을 비우고 신청함으로 갑니다. */
+function finish() {
+  if (S.busy) return;
+  const told = S.jobs.map((j) => `${j.number}호`).join(', ');
+  if (S.jobs.some((j) => j.full) && !window.confirm('전체 번호가 든 PDF는 이 화면을 떠나면 다시 받을 수 없습니다. 인쇄하거나 보내셨으면 확인을 눌러 주세요.')) return;
+  if (!clearAll()) return;
+  showTab('inbox', false); window.scrollTo(0, 0);
+  run('신청함을 새로 읽는 중입니다.', async () => { await refreshNo(); draw(); await loadInbox(); return `${told} 발급을 마쳤습니다.`; });
 }
 
 // ---------------------------------------------------------------- 이메일
@@ -962,11 +999,11 @@ const login = () => {
   run('구글 로그인 창을 확인해 주세요.', async () => { await G.signIn(); notice('자료를 불러오는 중입니다.'); await loadAll(); if (!S.ledger) showTab('settings'); return ''; });
 };
 
-function showTab(name) {
+function showTab(name, load = true) {
   for (const b of document.querySelectorAll('nav button')) { const on = b.dataset.tab === name; $(`tab-${b.dataset.tab}`).hidden = !on; if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   if (name === 'inbox') {
     drawInbox();
-    if (G.signedIn() && !S.busy) run('', async () => { await loadInbox(); return $('notice').textContent; });
+    if (load && G.signedIn() && !S.busy) run('', async () => { await loadInbox(); return $('notice').textContent; });
   }
   if (name === 'ledger') { drawRows(); if (S.ledger && G.signedIn()) run('', loadRows); }
 }

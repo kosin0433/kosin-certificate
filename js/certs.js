@@ -128,7 +128,8 @@ export const churchFull = (v) => {
   return `${DENOM} ${s}`;
 };
 export const DENOM = '대한예수교장로회';
-export const withoutDenom = (v) => clean(v).replace(/^대한예수교장로회\s*/, '');
+/** 앞의 「대한예수교장로회」와 바로 뒤의 「(고신)」을 뺍니다. */
+export const withoutDenom = (v) => clean(v).replace(/^대한예수교장로회\s*(?:\([^)]*\)\s*)?/, '');
 /** 증명서에 찍을 교회 이름. 직접 적은 이름(churchPrint)은 한 글자도 바꾸지 않습니다. */
 export const printedChurch = (form) => clean(form.churchPrint) || (form.noDenom ? withoutDenom(churchFull(form.church)) : churchFull(form.church));
 export const presbyteryFull = (v) => { const s = clean(v); return s && !s.endsWith('노회') ? `${s}노회` : s; };
@@ -139,6 +140,9 @@ export const rrnHead = (v) => String(v ?? '').replace(/\D/g, '').slice(0, 7);
 export const rrnOrOne = (v) => { const d = rrnHead(v); return d.length === 6 ? `${d}1` : d; };
 export const maskRrn = (v) => { const d = rrnHead(v); return d.length === 7 ? `${d.slice(0, 6)}-${d[6]}******` : d.length === 6 ? `${d}-*******` : ''; };
 export const fullRrn = (v) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length === 13 ? `${d.slice(0, 6)}-${d.slice(6)}` : ''; };
+
+/** 신청 글이나 주소록에서 가져온 위임목사와 전임목사는 담임목사로 바꿉니다. 부목사 등 다른 직위는 그대로 둡니다. 화면에서 직접 고친 직위에는 쓰지 않습니다. */
+export const roleName = (v) => clean(v).replace(/(?<![가-힣])(?:위임|전임)\s*목사(?:님)?(?![가-힣])/g, '담임목사');
 
 /** 화면에 적은 값을 증명서에 찍을 값으로 바꿉니다. 전체 번호는 rrnFull 을 줄 때만 씁니다. */
 export function prepare(form, { rrnFull = '' } = {}) {

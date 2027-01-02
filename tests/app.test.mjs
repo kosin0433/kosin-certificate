@@ -83,7 +83,7 @@ test('중간에 끊겨도 같은 번호로 이어서 발급하고, 전체 번호
   await page.click('#approve'); await idle(page, /이어서 발급/);
   assert.equal(g.ledger[1][11], '작성중');
   await page.click('#approve'); await idle(page, /1건을 발급/);
-  assert.equal(g.ledger.length, 2); assert.equal(g.ledger[1][11], '발급'); assert.equal(g.ledger[1][17], '전체 번호로 발급 / 직위: 담임목사');
+  assert.equal(g.ledger.length, 2); assert.equal(g.ledger[1][11], '발급'); assert.equal(g.ledger[1][17], '전체 번호로 발급 / 직위: 담임목사 / 찍은 이름: 대한예수교장로회 시험교회');
   assert.doesNotMatch(JSON.stringify(g.ledger), /1234567/);
   const drawn = await page.evaluate(() => window.__t.filter((s) => s.startsWith('주 민')));
   assert.ok(drawn.some((s) => s.includes('1234567'))); // 내려받는 파일
@@ -120,6 +120,7 @@ test('증명서 번호를 직접 고치면 꼭 그 번호로 발급하고, 이�
 test('증명서에 찍을 교회 이름을 주소록과 다르게 고칠 수 있음', async () => {
   const { ctx, g, page, errors } = await open(); await setup(page); await fill(page);
   const sheet = (re) => page.waitForFunction((r) => new RegExp(r).test(document.querySelector('#sheet svg').textContent), re);
+  await page.fill('[name=role]', '위임목사'); await page.press('[name=role]', 'Tab'); await sheet('위임목사'); assert.equal(await page.inputValue('[name=role]'), '위임목사'); // 직접 고친 직위는 그대로
   assert.equal(await page.inputValue('[name=churchPrint]'), '대한예수교장로회 시험교회');
   await page.uncheck('#denom'); assert.equal(await page.inputValue('[name=churchPrint]'), '시험교회');
   await page.waitForFunction(() => !document.querySelector('#sheet svg').textContent.includes('대한예수교장로회 시험'));
@@ -132,7 +133,7 @@ test('증명서에 찍을 교회 이름을 주소록과 다르게 고칠 수 있
   await page.click('.hit >> nth=0'); // 주소록 줄을 다시 눌러도 그대로
   assert.equal(await page.inputValue('[name=churchPrint]'), '새이름예배당');
   await page.click('#approve'); await idle(page, /3건을 발급/);
-  assert.equal(g.ledger[1][3], '새이름예배당'); assert.equal(g.ledger[1][17], '직위: 담임목사 / 주소록 이름: 시험교회');
+  assert.equal(g.ledger[1][3], '새이름예배당'); assert.equal(g.ledger[1][17], '직위: 담임목사 / 찍은 이름: 새이름예배당 / 주소록 이름: 시험교회');
   await page.click('text=이메일 보내기'); assert.match(await page.inputValue('#mailSubject'), /새이름예배당 소속증명서/);
   await page.click('#mailDialog >> text=닫기'); await page.click('#reset');
   assert.equal(await page.inputValue('[name=churchPrint]'), ''); assert.ok(await page.isChecked('#denom'));
@@ -232,6 +233,26 @@ test('직인증명서에 그 교회 직인이 저절로 들어가고, 교회를 
   assert.deepEqual(errors, []); await ctx.close();
 });
 
+test('전에 찍은 교회 이름을 기본값으로 넣고, 고칠 수 있으며, 다른 노회의 같은 이름과 섞지 않음', async () => {
+  const { ctx, g, page, errors } = await open(); await setup(page);
+  const img = (await png(page, '#06c')).toString('base64'); const one = (church, presbytery) => ({ tab: church, church, addr: '', pastor: '아무개', presbytery, png: img });
+  await page.setInputFiles('#fileSeals', { name: '교회직인.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ kind: 'kosin-church-seals', items: [one('대한예수교장로회(고신) 옛교회', '가나노회'), one('대한예수교장로회 겹침교회', '다라노회'), one('대한예수교장로회(고신)겹침교회', '마바노회'), one('오타교회', '가나노회'), one('대한예수교장노회 틀린교회', '가나노회')] })) }); await idle(page, /직인 5개/);
+  const add = (n, church, pres, note, state = '발급') => { const r = Array(19).fill(''); Object.assign(r, { 0: `2027-${n}`, 3: church, 4: pres, 5: '아무개', 11: state, 17: note, 18: `u${n}` }); g.ledger.push(r); };
+  add('0001', '시험교회', '가나노회', '찍은 이름: 대한예수교장로회 시험교회'); add('0002', '시험교회', '가나노회', '직위: 담임목사 / 찍은 이름: 대한예수교장로회(고신) 시험교회'); add('0003', '시험교회', '가나노회', '찍은 이름: 취소한교회', '취소');
+  add('0004', '새이름예배당', '가나노회', '찍은 이름: 새이름예배당 / 주소록 이름: 둘교회'); add('0005', '민교회', '가나노회', '찍은 이름: 민교회'); add('0006', '모름교회', '가나노회', '직위: 담임목사');
+  await page.reload(); await page.click('#login'); await page.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor); await page.click('[data-tab=make]');
+  const is = async (church, pres, want, hint) => { await page.fill('[name=presbytery]', pres); await page.fill('[name=church]', church); await page.waitForFunction(([w, h]) => document.querySelector('[name=churchPrint]').value === w && new RegExp(h).test(document.getElementById('printHint').textContent), [want, hint], { timeout: 5000 }).catch(async () => assert.fail(`${church} ${pres}: ${await page.inputValue('[name=churchPrint]')} / ${await page.textContent('#printHint')}`)); };
+  await is('시험', '가나', '대한예수교장로회(고신) 시험교회', '2027-0002호'); assert.ok(await page.isChecked('#denom')); if (OUT) await page.screenshot({ path: `${OUT}/print.png` }); // 가장 새 기록, 취소한 것은 빼고
+  await page.uncheck('#denom'); assert.equal(await page.inputValue('[name=churchPrint]'), '시험교회'); await page.check('#denom'); assert.equal(await page.inputValue('[name=churchPrint]'), '대한예수교장로회(고신) 시험교회');
+  await page.click('#reset');
+  await is('둘', '가나', '새이름예배당', '2027-0004호'); await is('민교회', '가나', '민교회', '0005호'); assert.ok(!(await page.isChecked('#denom'))); await is('모름', '가나', '대한예수교장로회 모름교회', '^$');
+  await is('옛', '', '대한예수교장로회(고신) 옛교회', '예전 직인증명서'); await is('틀린', '가나', '대한예수교장로회 틀린교회', '^$');
+  await is('겹침', '', '대한예수교장로회 겹침교회', '여러 노회'); await is('겹침', '마바', '대한예수교장로회(고신)겹침교회', '예전 직인증명서'); await is('겹침', '다라', '대한예수교장로회 겹침교회', '예전 직인증명서'); await is('겹침', '사아', '대한예수교장로회 겹침교회', '^$');
+  await page.waitForFunction(() => document.querySelector('#sheet svg').textContent.includes('대한예수교장로회 겹침교회'));
+  await page.fill('[name=churchPrint]', '내가고친교회'); await page.fill('[name=presbytery]', '마바'); await page.waitForTimeout(500); assert.equal(await page.inputValue('[name=churchPrint]'), '내가고친교회'); // 직접 고친 이름은 그대로
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
 test('게시판 표를 긁어 붙인 신청 글도 읽음', async () => {
   const { ctx, page, errors } = await open({ google: false });
   const rows = [['신청인', '홍길동 목사'], ['노회명', '가나중부노회'], ['교회명', '시험교회'], ['대표자성명', '홍길동 목사'], ['신청증명서', '대표자'], ['부수', '1'], ['용도', '기부금납입증명서'], ['연락처', '000-0000-0000'], ['생년월일', '70.2.03']];
@@ -273,7 +294,7 @@ test('로그인된 창이 있으면 북마크로 연 새 창도 바로 이어서
 test('게시판 목록에서 북마크를 누르면 신청 글이 모두 신청함에 들어오고, 발급하면 목록에서 빠짐', async () => {
   const { ctx, g, page, errors } = await open(); await setup(page);
   const root = `http://127.0.0.1:${server.address().port}/board_TEST`;
-  let edited = '시험교회'; const post = (i) => `<div class="rd"><div class="rd_hd"><h1>신청합니다</h1>${i === '5' ? `<span title="2027.01.05 오후 3:07"><b class="date">Jan 05, 2027</b></span>` : `<span class="date m_no">2027.01.0${i} 14:2${i}</span>`}</div><table class="et_vars"><tr><th>신청인</th><td>신청${i} 목사</td></tr><tr><th>노회명</th><td>가나노회</td></tr><tr><th>교회명</th><td>${edited}</td></tr><tr><th>대표자성명</th><td>홍길동 목사</td></tr><tr><th>신청증명서</th><td>소속</td></tr><tr><th>생년월일</th><td>80.1.01</td></tr></table><div class="xe_content"><p>빨리 부탁합니다</p></div><div class="fdb_lst"><span class="date">2027.01.09 09:09</span><div class="xe_content">교회명 : 댓글교회</div></div></div>`;
+  let edited = '시험교회'; const post = (i) => `<div class="rd"><div class="rd_hd"><h1>신청합니다</h1>${i === '5' ? `<span title="2027.01.05 오후 3:07"><b class="date">Jan 05, 2027</b></span>` : `<span class="date m_no">2027.01.0${i} 14:2${i}</span>`}</div><table class="et_vars"><tr><th>신청인</th><td>신청${i} 목사</td></tr><tr><th>노회명</th><td>가나노회</td></tr><tr><th>교회명</th><td>${edited}</td></tr><tr><th>대표자성명</th><td>홍길동 목사</td></tr><tr><th>직위</th><td>위임목사</td></tr><tr><th>신청증명서</th><td>소속</td></tr><tr><th>생년월일</th><td>80.1.01</td></tr></table><div class="xe_content"><p>빨리 부탁합니다</p></div><div class="fdb_lst"><span class="date">2027.01.09 09:09</span><div class="xe_content">교회명 : 댓글교회</div></div></div>`;
   let shown = [3, 2, 1]; const list = () => `<table class="bd_lst"><tr class="notice"><td><a href="/board_TEST/900001">공지</a></td></tr>${shown.map((i) => `<tr><td class="no">${700 + i}</td><td class="title"><a href="/board_TEST/10000${i}">신청합니다 ${i}</a>${i === 3 ? '<a class="replyNum" href="/board_TEST/100003#comment">1</a>' : ''}</td><td class="time">2027.01.0${i}</td></tr>`).join('')}</table>`;
   await ctx.route(`${root}**`, (r) => { const n = r.request().url().match(/10000(\d)/)?.[1]; if (n) read.push(n); return n === '2' && bad ? r.fulfill({ status: 500 }) : r.fulfill({ contentType: 'text/html; charset=utf-8', body: n ? post(n) : list() }); });
   const code = decodeURIComponent((await page.getAttribute('#bookmarklet', 'href')).slice(11));
@@ -286,9 +307,11 @@ test('게시판 목록에서 북마크를 누르면 신청 글이 모두 신청�
   assert.match(await app.textContent('#inboxRows tr >> nth=0'), /2027.01.03 14:23게시판 703번신청3 목사시험교회홍길동소속새 신청/);
   if (OUT) await app.screenshot({ path: `${OUT}/inbox.png` });
   app.on('dialog', (d) => d.accept());
-  await app.click('#inboxRows >> text=이 신청으로 만들기 >> nth=0'); assert.equal(await app.textContent('#applyWhen'), '게시판에 신청한 때: 2027.01.03 14:23'); if (OUT) await app.screenshot({ path: `${OUT}/when.png` }); await app.click('.hit >> nth=0'); // 생년월일만 있어도 1을 넣어 발급
+  await app.click('#inboxRows >> text=이 신청으로 만들기 >> nth=0'); assert.equal(await app.textContent('#applyWhen'), '게시판에 신청한 때: 2027.01.03 14:23'); if (OUT) await app.screenshot({ path: `${OUT}/when.png` }); assert.equal(await app.inputValue('[name=role]'), '담임목사'); await app.click('.hit >> nth=0'); // 생년월일만 있어도 1을 넣어 발급
   await app.click('#approve'); await idle(app, /1건을 발급/); assert.equal(g.ledger[1][16], `${root}/100003`);
-  await app.click('[data-tab=inbox]'); await app.waitForFunction(() => /발급 완료/.test(document.getElementById('inboxRows').textContent)); if (OUT) await app.screenshot({ path: `${OUT}/inbox.png` });
+  if (OUT) await (await app.$('#result')).screenshot({ path: `${OUT}/finish.png` }); await app.click('#finish'); await idle(app, /2027-\d{4}호 발급을 마쳤습니다/); assert.ok(await app.isVisible('#tab-inbox')); // 완료: 칸을 비우고 신청함으로
+  assert.deepEqual(await app.evaluate(() => [...['church', 'name', 'rrn'].map((k) => document.querySelector(`[name=${k}]`).value), ...['applyText', 'applyWhen', 'result'].map((k) => document.getElementById(k).value ?? document.getElementById(k).textContent)]), ['', '', '', '', '', '']);
+  await app.waitForFunction(() => /발급 완료/.test(document.getElementById('inboxRows').textContent)); if (OUT) await app.screenshot({ path: `${OUT}/inbox.png` });
   // 다시 불러와도 앞의 신청이 남고 같은 글은 겹치지 않음. 창을 새로 열어도 남음
   const saved = () => JSON.parse(g.files.find((f) => f.appProperties?.kosinCert === 'inbox-board').data.toString()).map((x) => x.source.slice(-1) + (x.text ? '' : '?'));
   await app.waitForFunction(() => !document.body.style.cursor); assert.deepEqual(saved(), ['3', '2?', '1?']);

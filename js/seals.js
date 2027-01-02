@@ -71,6 +71,8 @@ export function find({ church, presbytery }) {
   const auto = sure.find((m) => m.x.own) || (sure.length === 1 ? sure[0] : null);
   return { auto: auto?.x || null, list: all.map((m) => m.x) };
 }
+/** 예전 직인증명서 파일에 적혀 있던 교회 이름. 이 프로그램이 저장한 직인은 이름을 프로그램이 지은 것이라 뺍니다. */
+export const names = () => (index?.items || []).filter((x) => !x.own && x.church);
 export function searchAll(q) {
   const k = churchKey(q);
   return index && k.length ? index.items.filter((x) => churchKey(x.church).includes(k) || churchKey(x.tab).includes(k)) : [];

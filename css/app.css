@@ -48,6 +48,7 @@ details { background: rgb(255 255 255 / .75); border: 1px solid var(--line); bor
 #fullBox, #vaultPanel { display: grid; gap: 10px; justify-items: start; } #fullBox { margin-top: 10px; } #fullBox[hidden] { display: none; } #fullBox > *, #vaultPanel > * { width: 100%; margin: 0; } #vaultPanel > button { width: auto; } #vaultBox:empty, #vaultHits:empty { display: none; } #vaultHits p { margin: 0 0 6px; } .career + button, #saveSettings { margin-top: 8px; }
 .hit { display: block; width: 100%; text-align: left; margin-top: 6px; }
 .career { display: grid; grid-template-columns: 8em 8em 1fr auto; gap: 6px; margin-top: 6px; }
+.finish { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); } .finish .hint { margin: 0; }
 #applyWhen { margin: 10px 2px 0; color: var(--ink); font-weight: 600; } #applyWhen:empty { display: none; }
 #result:not(:empty) { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
 #result ul { margin: 6px 0 12px; padding: 0; list-style: none; } #result li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; } #result li + li { margin-top: 8px; }
