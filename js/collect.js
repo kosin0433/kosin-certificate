@@ -24,7 +24,7 @@ export function collect(w, O, asked) {
   const moment = (t) => { const m = t.match(/(?<!\d)((?:20)?\d{2})[.\-/년]\s*(\d{1,2})[.\-/월]\s*(\d{1,2})[.일]?(?:\s*\([^)]{1,5}\)\s*|\s+|T)(오전|오후|AM|PM)?\s*(\d{1,2})(?::|시\s*)(\d{2})/i); if (!m) return ''; const two = (v) => String(v).padStart(2, '0'); const h = m[4] ? (Number(m[5]) % 12) + (/오후|PM/i.test(m[4]) ? 12 : 0) : m[5]; return `${m[1].length === 2 ? '20' : ''}${m[1]}.${two(m[2])}.${two(m[3])} ${two(h)}:${m[6]}`; };
   const heads = (d) => [...d.querySelectorAll('.rd_hd,.read_header,.board_read,.board_read_header')].filter((e) => !e.closest('.fdb_lst,.feedback,.comment,#comment'));
   const tidy = (t) => String(t || '').replace(/\s+/g, ' ').trim();
-  /** 글 제목과 글을 올린 사람 */
+  /** 글 제목과 작성자. 작성자는 별명일 수 있어 본문의 신청인과 따로 둡니다. */
   const about = (d) => {
     const out = { title: '', writer: '' };
     for (const h of heads(d)) {
@@ -65,7 +65,7 @@ export function collect(w, O, asked) {
         if (!n || !r || r.matches('.notice') || /#/.test(a.getAttribute('href')) || !t || seen.has(n)) continue;
         seen.add(n);
         const under = (re) => r.children[[...(r.closest('table') || r).querySelectorAll('thead th, tr:first-child th')].findIndex((h) => re.test(h.textContent.trim()))];
-        const who = r.querySelector('.author, .writer, .nick_name, .nick, [class*="member_"]') || under(/^(글쓴이|작성자|신청인|닉네임|이름)$/);
+        const who = r.querySelector('.author, .writer, .nick_name, .nick, [class*="member_"]') || under(/^(글쓴이|작성자|닉네임|이름)$/);
         const no = r.querySelector('td.no, .no, .num, .number') || under(/^(번호|no\.?)$/i) || [...r.children].find((c) => /^\s*\d{1,7}\s*$/.test(c.textContent) && !c.contains(a));
         out.set(n, { url: link(n), title: t, writer: who && !who.contains(a) ? tidy(who.textContent) : '', no: (no ? no.textContent : '').replace(/\D/g, '').slice(0, 7), when: day(r.querySelector('.time,.date,.regdate')), replied: !!r.querySelector('.replyNum,.replyAndTrackback,.cmt,.comment') });
       }

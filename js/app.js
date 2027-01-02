@@ -432,7 +432,7 @@ function fillFrom(raw, url = '', at = '', post = {}) {
   if (a.sex) S.form.sex = a.sex.includes('여') ? '여' : '남';
   if (a.methods.length) S.form.methods = a.methods;
   if (a.postAddr) { const p = splitZip(a.postAddr); Object.assign(S.form.post, { addr: p.addr, zip: p.zip || a.zip || '' }); }
-  S.form.applicant = a.to || ''; S.form.post.tel = a.tel || '';
+  S.form.applicant = a.asker || a.to || ''; S.form.post.tel = a.tel || '';
   if (a.postAddr) S.form.post.to = a.to || a.name || '';
   fillWho(a, post); fillPost();
   if (a.types.length) { S.types = new Set(a.types); [S.shown] = a.types; }
@@ -443,7 +443,7 @@ function fillFrom(raw, url = '', at = '', post = {}) {
 /** 글에 교회나 성명이 없으면 신청인을 보고 주소록에서 찾아 넣고, 짐작한 것임을 보여 줍니다. */
 function fillWho(a, post) {
   const out = $('whoBox'); out.hidden = true; out.replaceChildren(); const w = inferWho(a, { ...post, book: S.book, records: pastRecords() }); if (!w) return;
-  const f = S.form; const lack = [a.church ? '' : '교회', a.name ? '' : '성명'].filter(Boolean).join('와 '); const by = w.who ? `신청인 「${w.who}」` : '제목';
+  const f = S.form; const lack = [a.church ? '' : '교회', a.name ? '' : '성명'].filter(Boolean).join('와 '); const by = w.by;
   const put = (p) => {
     if (!a.church) f.church = p.church; if (!a.presbytery) f.presbytery = p.presbytery || ''; if (!a.name) f.name = p.name; if (!a.role && p.role) f.role = p.role;
     if (p.book) { if (!a.churchAddr) f.churchAddr = p.book.addr; Object.assign(f, { churchZip: p.book.zip, churchTel: p.book.tel || '' }); if (!f.fax) { f.fax = p.book.fax; f.faxAuto = p.book.fax; } }
@@ -451,11 +451,11 @@ function fillWho(a, post) {
   };
   const say = (t, ...more) => { out.hidden = false; out.replaceChildren(el('p', { textContent: t }), ...more); };
   const line = (p) => `${[presbyteryFull(p.presbytery), p.church, p.name, p.role].filter(Boolean).join(' ')} (${p.from})`;
-  const told = (p) => `신청 글에 ${lack} 정보가 없어 ${p.pastor ? `${by}의 교회를 찾아 담임목사를` : `${by}(으)로 ${p.from}에서 찾아`} 넣었습니다. 본인의 증명서가 맞는지 꼭 확인해 주세요.`;
+  const told = (p) => `신청 글에 ${lack} 정보가 없어 ${p.pastor ? `${by}으로 담임목사를 찾아` : `${by}(으)로 ${p.from}에서 찾아`} 넣었습니다. 본인의 증명서가 맞는지 꼭 확인해 주세요.`;
   if (w.found) { put(w.found); say(told(w.found)); return; }
   if (w.church) f.church = w.church;
   if (w.picks.length) say(`신청 글에 ${lack} 정보가 없습니다. ${by}(으)로 찾은 분이 여럿이니 맞는 분을 눌러 주세요.`, ...w.picks.map((p) => el('button', { type: 'button', className: 'hit', textContent: line(p), onclick: () => { put(p); fillPost(); drawFields(); draw(); say(told(p)); } })));
-  else say(`신청 글에 ${lack} 정보가 없고, ${by}(으)로도 주소록에서 찾지 못했습니다. 직접 적어 주세요.`);
+  else say(`신청 글에 ${lack} 정보가 없고, ${w.tried}(으)로도 주소록에서 찾지 못했습니다. 직접 적어 주세요.`);
 }
 
 // ---------------------------------------------------------------- 발급
@@ -841,10 +841,11 @@ function drawInbox() {
     all.length ? `신청 ${all.length}건 가운데 ${list.length}건을 보여 줍니다.` : '아직 불러온 신청이 없습니다.'].join('\n');
   const b = (t, f) => el('button', { type: 'button', textContent: t, onclick: f });
   $('inboxRows').replaceChildren(...list.map((x) => el('tr', {},
-    ...[dots(x.when) + (x.manual ? ' 넣음' : ''), x.by ? `${x.kind} (${x.by})` : x.no ? `${x.kind} ${x.no}번` : x.kind, x.title || '', x.a.to || x.writer || '', x.a.church || x.church || '', x.a.name || x.name || '', x.a.types.join(', '), x.a.methods.join(', '),
+    ...[dots(x.when) + (x.manual ? ' 넣음' : ''), x.by ? `${x.kind} (${x.by})` : x.no ? `${x.kind} ${x.no}번` : x.kind, x.title || '', x.a.asker || x.a.to || x.writer || '', x.a.church || x.church || '', x.a.name || x.name || '', x.a.types.join(', '), x.a.methods.join(', '),
       bin ? `${when(x.trashed).slice(5).replace('-', '.')} 지움` : !x.text ? `읽기 전${x.replied ? ' (댓글 있음)' : ''}` : `${x.done.length ? '발급 완료' : '새 신청'}${x.changed ? ` (${when(x.changed).slice(5, 10).replace('-', '.')} 내용 바뀜)` : ''}`].map((v, i) => {
       const td = i === 8 ? el('td', {}, el('span', { className: `st ${bin || x.done.length ? 'ok' : x.text ? '' : 'wait'}`, textContent: v })) : el('td', { textContent: v }); td.dataset.name = ['신청한 때', '어디서', '제목', '신청인', '교회', '성명', '증명서', '받는 방법', '상태'][i];
-      if ((i === 4 && x.church) || (i === 5 && x.name)) td.append(el('span', { className: 'maybe', textContent: '추정', title: '글에 없어 신청인이나 제목으로 찾은 것입니다.' }));
+      if (i === 3 && !x.a.asker && !x.a.to && x.writer) td.append(el('span', { className: 'maybe', textContent: '작성자', title: '글에 신청인이 없어 게시판 작성자를 보입니다. 별명일 수 있습니다.' }));
+      if ((i === 4 && x.church) || (i === 5 && x.name)) td.append(el('span', { className: 'maybe', textContent: '추정', title: '글에 없어 신청인, 대표자, 작성자, 제목으로 찾은 것입니다.' }));
       if (i === 8 && x.done.length) { td.title = `${x.done.join(', ')}호`; td.className = 'done'; }
       if (i === 0) { const c = el('input', { type: 'checkbox', checked: S.picked.has(x.source), onchange: () => { if (c.checked) S.picked.add(x.source); else S.picked.delete(x.source); syncPicked(); } }); c.setAttribute('aria-label', `${x.a.church || ''} ${x.a.name || ''} 신청 고르기`); td.prepend(c); }
       return td;

@@ -461,18 +461,18 @@ test('게시판은 지금 쪽만 하나씩 읽고, 받는 방법을 구분하며
   assert.deepEqual(errors, []); await ctx.close();
 });
 
-test('제목과 글쓴이를 따로 읽고, 교회나 성명이 없으면 신청인으로 주소록에서 찾음', async () => {
+test('제목과 본문의 신청인을 따로 읽고(없으면 작성자), 교회나 성명이 없으면 신청인으로 주소록에서 찾음', async () => {
   const { ctx, page, errors } = await open(); await setup(page); await quick(ctx);
   const root = `http://127.0.0.1:${server.address().port}/board_TEST`; const head = (t, side) => `<div class="rd"><div class="rd_hd"><div class="board"><div class="top_area"><span class="date">2027.01.02 10:00</span><h1><a href="#">${t}</a></h1></div><div class="btm_area">${side}</div></div></div>`;
-  const P = { 1: head('소속증명서 부탁드립니다', '<div class="side"> 홍길동 목사 <a href="#">아이피</a></div>') + '<table class="et_vars"><tr><th>신청증명서</th><td>소속</td></tr></table><div class="fdb_lst"><span class="nick_name">댓글쓴이</span></div></div>',
-    2: head('시험교회 재직증명', '<div class="side"><a class="member_77">박간사</a></div>').replace('<span class="date">2027.01.02 10:00</span>', '') + '<ul class="info"><li>조회 3</li><li>27-01-02 (토) 오후 3:07</li></ul>' + '<table class="et_vars"><tr><th>신청증명서</th><td>재직</td></tr></table></div>',
+  const P = { 1: head('소속증명서 부탁드립니다', '<div class="side"> 그늘나무 <a href="#">아이피</a></div>') + '<table class="et_vars"><tr><th>신청인</th><td>홍길동 목사</td></tr><tr><th>받는사람</th><td>우편담당</td></tr><tr><th>신청증명서</th><td>소속</td></tr></table><div class="fdb_lst"><span class="nick_name">댓글쓴이</span></div></div>',
+    2: head('시험교회 재직증명', '<div class="side"><a class="member_77">그늘나무</a></div>').replace('<span class="date">2027.01.02 10:00</span>', '') + '<ul class="info"><li>조회 3</li><li>27-01-02 (토) 오후 3:07</li></ul>' + '<table class="et_vars"><tr><th>신청인</th><td>박간사</td></tr><tr><th>신청증명서</th><td>재직</td></tr></table></div>',
     3: head('문의', '<div class="side">모르는이</div>').replace(' 10:00', '') + '<table class="et_vars"><tr><th>신청증명서</th><td>소속</td></tr></table></div><div class="comment"><span class="date">2027.01.02 23:59</span></div><p>2027.01.02 22:22</p>' };
   await ctx.route(`${root}**`, (r) => { const n = r.request().url().match(/10000(\d)/)?.[1]; return r.fulfill({ contentType: 'text/html; charset=utf-8', body: n ? P[n] : `<table class="bd_lst"><thead><tr><th>번호</th><th>제목</th><th>글쓴이</th><th>날짜</th></tr></thead><tbody>${[3, 2, 1].map((i) => `<tr><td>${i}</td><td class="title"><a href="/board_TEST/10000${i}">목록제목${i}</a></td><td>글쓴이${i}</td><td class="time">2027.01.02</td></tr>`).join('')}</tbody></table>` }); });
   const code = decodeURIComponent((await page.getAttribute('#bookmarklet', 'href')).slice(11)); const board = await ctx.newPage(); await board.goto(root); const [app] = await Promise.all([ctx.waitForEvent('page'), board.evaluate((c) => { (0, eval)(c); }, code)]);
   const row = (i) => app.evaluate((n) => [...document.querySelectorAll('#inboxRows tr')][n].innerText.split(/\t|\n/).map((s) => s.trim()).filter(Boolean), i); const say = (t) => app.waitForFunction((x) => new RegExp(x).test(document.getElementById('notice').textContent) && !document.body.style.cursor, t);
-  await say('제목 3건'); assert.deepEqual((await row(0)).slice(1, 4), ['게시판 3번', '목록제목3', '글쓴이3']);
+  await say('제목 3건'); assert.deepEqual((await row(0)).slice(1, 4), ['게시판 3번', '목록제목3', '글쓴이3작성자']);
   await app.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor); await app.check('#inboxPick'); await app.click('#inboxRead'); await say('글 3건을 읽었습니다.*1건은 글에서 신청한 시각을 찾지 못했습니다'); assert.deepEqual([(await row(0))[0], (await row(1))[0], (await row(2))[0]], ['2027.01.02', '2027.01.02 15:07', '2027.01.02 10:00']);
-  assert.deepEqual((await row(2)).slice(1, 7), ['게시판 1번', '소속증명서 부탁드립니다', '홍길동 목사', '시험교회추정', '홍길동추정', '소속']); assert.deepEqual((await row(1)).slice(2, 6), ['시험교회 재직증명', '박간사', '시험교회추정', '홍길동추정']); assert.deepEqual((await row(0)).slice(2, 5), ['문의', '모르는이', '소속']);
+  assert.deepEqual((await row(2)).slice(1, 7), ['게시판 1번', '소속증명서 부탁드립니다', '홍길동 목사', '시험교회추정', '홍길동추정', '소속']); assert.deepEqual((await row(1)).slice(2, 6), ['시험교회 재직증명', '박간사', '시험교회추정', '홍길동추정']); assert.deepEqual((await row(0)).slice(2, 5), ['문의', '모르는이작성자', '소속']);
   if (OUT) await app.screenshot({ path: `${OUT}/who-inbox.png` }); app.on('dialog', (d) => d.accept());
   await app.click('#inboxRows tr:nth-child(3) >> text=이 신청으로 만들기'); assert.match(await app.textContent('#whoBox'), /교회와 성명 정보가 없어 신청인 「홍길동 목사」.*주소록에서 찾아/); for (const [k, v] of Object.entries({ church: '시험교회', name: '홍길동', presbytery: '가나', churchAddr: '가나시 시험로 1' })) assert.equal(await app.inputValue(`[name=${k}]`), v, k);
   if (OUT) await app.screenshot({ path: `${OUT}/who.png` });
