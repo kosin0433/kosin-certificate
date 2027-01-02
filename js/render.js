@@ -112,6 +112,12 @@ export async function withoutLetterhead(bytes) {
   doc.context.assign(ref, doc.context.stream('', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 1, 1] }));
   return doc.save();
 }
+/** 여러 장을 한 번에 인쇄할 수 있게 한 파일로 묶습니다. */
+export async function joinPdf(list) {
+  const { PDFDocument } = window.PDFLib; const out = await PDFDocument.create();
+  for (const b of list) { const d = await PDFDocument.load(b); for (const p of await out.copyPages(d, d.getPageIndices())) out.addPage(p); }
+  return out.save();
+}
 /** 종이 전체 크기로 그리는지. PDF 레터지는 배율로 그리므로 1배입니다. */
 const isLetterhead = (code) => [...code.matchAll(/([\d.]+) 0 0 ([\d.]+) [-\d.]+ [-\d.]+ cm/g)].some(([, w, h]) => (Math.abs(w - PAGE.w) < 1 && Math.abs(h - PAGE.h) < 1) || (Number(w) !== 1 && Math.abs(w - 1) < 0.1 && Math.abs(h - 1) < 0.1)) || /^[^]*\b1 0 0 1 0 0 cm[^]*\b1 0 0 1 0 0 cm/.test(code);
 

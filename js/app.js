@@ -1,5 +1,5 @@
 import { TYPES, CERTS, roleName, MAX_CAREER, fieldsFor, prepare, missing, maskRrn, rrnHead, rrnOrOne, fullRrn, churchFull, presbyteryFull, DENOM, withoutDenom, printedChurch } from './certs.js';
-import { preview, makePdf, withoutLetterhead, readAsset } from './render.js';
+import { preview, makePdf, withoutLetterhead, joinPdf, readAsset } from './render.js';
 import * as G from './google.js';
 import { Ledger, DEFAULTS, TakenError, GoneError, REDONE, pad, parseNumber } from './ledger.js';
 import { parseApplication, hideRrn, bookmarklet, listen } from './apply.js';
@@ -8,7 +8,7 @@ import { guess, inferWho } from './guess.js';
 import { measureTilt, rotate } from './straighten.js';
 import { readScan, sealSize } from './scan.js';
 import { parseAddressBook, search } from './address.js';
-import { METHODS, PAPER, onPaper, asPdf, blankPost, splitZip, destText, methodsOf, emailOf, postOf, remaining, sentChange, LABELS, perPage, labelPages, place, addressSheet } from './delivery.js';
+import { METHODS, PAPER, onPaper, asPdf, blankPost, splitZip, destText, methodsOf, emailOf, postOf, remaining, sentAt, sentChange, askChange, dropChange, LABELS, perPage, labelPages, place, addressSheet } from './delivery.js';
 import * as Vault from './vault.js';
 import * as Inbox from './inbox.js';
 import * as Seals from './seals.js';
@@ -523,9 +523,9 @@ async function startJobs() {
     const taken = numbers.filter((x) => used.has(parseNumber(x).n));
     if (taken.length) throw new Error(`${taken.join(', ')}호는 이미 쓴 번호입니다. 다른 번호를 적어 주세요.`);
   }
-  const who = `${printedChurch(S.form)} ${S.form.name}`.trim();
+  const who = `${printedChurch(S.form)} ${S.form.name}`.trim(); const same = again ? [] : recentSame(S.form, types);
 
-  if (!window.confirm(`${again ? again.same ? `${again.row.발급번호}호를 번호와 발급일(${ymd(issueDate(again))})은 그대로 두고 고쳐서 발급합니다. 앞의 파일은 드라이브 휴지통으로 옮깁니다.\n` : `${again.row.발급번호}호는 그대로 두고, 새 번호와 오늘 날짜로 발급합니다.\n` : ''}${who}\n${types.map((t, i) => `${numbers[i]}호 ${CERTS[t].file}`).join('\n')}\n\n${[[methods.filter((m) => PAPER.includes(m)), '레터지 종이에 인쇄'], [methods.filter((m) => !PAPER.includes(m)), '레터지가 들어간 PDF']].filter(([m]) => m.length).map(([m, t]) => `${m.join(', ')}: ${t}`).join('\n')}\n${types.length}건을 승인하고 이 번호로 발급할까요?`)) return false;
+  if (!window.confirm(`${again ? again.same ? `${again.row.발급번호}호를 번호와 발급일(${ymd(issueDate(again))})은 그대로 두고 고쳐서 발급합니다. 앞의 파일은 드라이브 휴지통으로 옮깁니다.\n` : `${again.row.발급번호}호는 그대로 두고, 새 번호와 오늘 날짜로 발급합니다.\n` : ''}${who}\n${types.map((t, i) => `${numbers[i]}호 ${CERTS[t].file}`).join('\n')}\n\n${[[methods.filter((m) => PAPER.includes(m)), '레터지 종이에 인쇄'], [methods.filter((m) => !PAPER.includes(m)), '레터지가 들어간 PDF']].filter(([m]) => m.length).map(([m, t]) => `${m.join(', ')}: ${t}`).join('\n')}\n${same.length ? `\n주의: 같은 분께 이미 발급한 것이 있습니다. ${same.map((r) => `${r.발급번호}호 ${CERTS[r.종류].file} (${r.발급일})`).join(', ')}\n신청이 두 번 들어온 것이 아닌지 확인해 주세요.\n` : ''}${types.length}건을 승인하고 이 번호로 발급할까요?`)) return false;
   const form = { ...S.form, methods: [...methods], post: { ...post }, career: S.form.career.map((c) => ({ ...c })) };
   const common = { form, rrnFull, date: issueDate(again), president: S.settings.총회장, images: imagesFor(form, false), paperImages: imagesFor(form, true) };
   S.jobs = types.map((type, i) => ({ type, uid: crypto.randomUUID(), want: manual ? parseNumber(numbers[i]) : null, again, ...common }));
@@ -654,7 +654,9 @@ function startAgain(r, same = null, form = null) {
   if (!form && !locked() && (S.form.church || S.form.name) && !window.confirm('증명서 만들기에 쓰던 내용을 지우고 이 증명서를 불러올까요?')) return;
   if (!clearAll()) return;
   run('앞에 발급한 내용을 불러오는 중입니다.', async () => {
-    const past = form ? { form, whole: true } : await pastForm(r);
+    r = S.rows.find((x) => x.처리ID === r.처리ID) || r; const past = form ? { form, whole: true } : await pastForm(r);
+    // 발급한 뒤에 더하거나 뺀 받는 방법과 주소는 발급대장에만 있음
+    if (r.받는방법) past.form = { ...past.form, methods: methodsOf(r), ...(emailOf(r) ? { email: emailOf(r) } : {}), ...(faxOf(r) ? { fax: faxOf(r) } : {}), ...(postOf(r) ? { post: postOf(r) } : {}) };
     S.form = { ...blankForm(), ...past.form }; S.types = new Set([r.종류]); S.shown = r.종류; S.again = { row: r, same };
     await refreshNo(); if (same) $('certNo').value = r.발급번호; drawAgain(); showTab('make'); drawTypes(); drawFields(); draw(); $('againBox').scrollIntoView({ block: 'center' });
     return `${r.발급번호}호의 내용을 불러왔습니다. ${same === null ? '원래 발급에 문제가 있었는지 고르고, ' : ''}${same === false ? '내용을 확인한' : '잘못된 곳을 고친'} 뒤 「승인하고 발급」을 눌러 주세요.${past.whole ? '' : '\n예전에 발급한 것이라 발급대장에 있는 내용만 채웠습니다. 빈칸과 주소를 확인해 주세요.'}`;
@@ -667,19 +669,28 @@ function drawAgain() {
   $('againPick').replaceChildren(pick(true, `문제가 있어 고칩니다. 번호와 발급일은 그대로 (${a.row.발급번호}호, ${ymd(issueDate({ row: a.row, same: true }))})`), pick(false, `문제는 없습니다. 새 번호와 오늘 날짜로 (${S.auto || '다음 번호'}호)`));
 }
 /** 이미 발급한 것을 다시 낼 때, 원래 발급에 문제가 있었는지 먼저 묻습니다. 있었으면 같은 번호와 발급일로 고친 것만, 없었으면 새 번호와 날짜로 둘 다 남깁니다. fresh: 신청함에서 열었을 때 새 증명서를 만드는 일 */
-function askAgain(rows, fresh = null) {
+function askAgain(rows, fresh = null, now = null) {
   const go = (f) => () => { $('doneDialog').close(); f(); }; const b = (t, f, c = '') => el('button', { type: 'button', textContent: t, className: c, onclick: f });
   $('doneHint').textContent = '왼쪽은 처음 발급한 증명서입니다.';
+  const late = now?.changed && rows.every((r) => when(now.changed) >= r.승인일시); $('doneChanged').hidden = !late; $('doneChanged').open = false; // 발급한 뒤에 신청자가 글을 고친 경우
+  if (late) { $('doneChangedAt').textContent = `발급한 뒤에 신청 글이 바뀌었습니다 (${when(now.changed).slice(5, 10).replace('-', '.')}). 눌러서 새 글을 확인해 주세요.`; $('doneChangedText').textContent = now.text; }
+  // 한 신청으로 여러 장을 발급했으면 함께 보냅니다. 같은 종류가 둘이면 어느 것을 보낼지 알 수 없으므로 고르게 합니다.
+  let all = rows.length > 1 && new Set(rows.map((r) => r.종류)).size === rows.length;
   const item = (r) => {
-    const p = postOf(r) || guessPost(r); const post = el('div', { className: 'same', hidden: true }, el('p', { className: 'hint', textContent: '받을 주소를 확인해 주세요. 인쇄용 PDF는 레터지 종이에 배율 100%로 인쇄하세요.' }),
-      el('div', { className: 'grid' }, ...[['zip', '우편번호'], ['to', '받는 사람'], ['addr', '주소'], ['tel', '전화번호']].map(([k, t]) => el('label', {}, t, el('input', { name: `post-${k}`, value: p[k], autocomplete: 'off', oninput: (e) => { p[k] = e.target.value; } })))),
-      el('p', { className: 'warn', role: 'alert' }), el('div', { className: 'actions' }, b('인쇄용 PDF와 주소 라벨 만들기', () => {
-        const no = [['우편번호', p.zip], ['주소', p.addr], ['받는 사람', p.to]].filter(([, v]) => !v.trim()).map(([k]) => k); post.querySelector('.warn').textContent = no.length ? `빠진 칸이 있습니다: ${no.join(', ')}` : '';
-        if (!no.length) go(() => postRow(r, p))();
-      }, 'primary')));
-    return el('div', { className: 'doneItem' }, el('strong', { textContent: `${r.발급번호}호 ${CERTS[r.종류]?.file || r.종류}` }), el('p', { textContent: [[r.교회명, r.성명].filter(Boolean).join(' '), `${r.발급일} 발급`, r.받는방법].filter(Boolean).join(' · ') }),
-      el('h3', { textContent: '이 증명서를 그대로 보내기' }), el('div', { className: 'actions' }, b('이메일로 보내기', go(() => mailRow(r)), 'primary'), b('우편으로 보내기', () => { post.hidden = false; post.querySelector('input').focus(); }, 'primary'), b('PDF 받기', go(() => certRow(r))), b('인쇄용 PDF (레터지 없음)', go(() => paperRow(r)))), post,
-      el('p', { className: 'hint', textContent: `내용, 번호, 발급일이 처음과 같습니다.${r.비고.includes('전체 번호') ? '\n다만 처음에는 전체 주민등록번호로 발급했고, 드라이브에 둔 이 파일은 뒷자리가 가려져 있습니다. 전체 번호가 필요하면 「문제가 있어 고쳐서 발급」을 눌러 전체 번호로 다시 만들어 주세요.' : ''}` }),
+    const list = () => (all ? [...rows].sort((a, b) => a.발급번호.localeCompare(b.발급번호)) : [r]); const p = postOf(r) || guessPost(r); const fax = { v: faxOf(r) || '' };
+    const fill = (at, k, t, name) => el('label', {}, t, el('input', { name, value: at[k], autocomplete: 'off', oninput: (e) => { at[k] = e.target.value; } }));
+    const form = (hint, fields, text, missing, act) => { const warn = el('p', { className: 'warn', role: 'alert' }); return el('div', { className: 'same', hidden: true }, el('p', { className: 'hint', textContent: hint }), el('div', { className: 'grid' }, ...fields), warn, el('div', { className: 'actions' }, b(text, () => { const no = missing(); warn.textContent = no.length ? `빠진 칸이 있습니다: ${no.join(', ')}` : ''; if (!no.length) go(act)(); }, 'primary'))); };
+    const post = form('받을 주소를 확인해 주세요. 인쇄용 PDF는 레터지 종이에 배율 100%로 인쇄하세요.', [['zip', '우편번호'], ['to', '받는 사람'], ['addr', '주소'], ['tel', '전화번호']].map(([k, t]) => fill(p, k, t, `post-${k}`)), '인쇄용 PDF와 주소 라벨 만들기',
+      () => [['우편번호', p.zip], ['주소', p.addr], ['받는 사람', p.to]].filter(([, v]) => !v.trim()).map(([k]) => k), () => sendAs(list(), '우편', { post: p }));
+    const faxForm = form('받을 번호를 확인해 주세요. 인쇄용 PDF를 레터지 종이에 인쇄해 팩스로 보내세요.', [fill(fax, 'v', '팩스번호', 'post-fax')], '팩스로 보낼 PDF 만들기', () => (fax.v.trim() ? [] : ['팩스번호']), () => sendAs(list(), '팩스', { fax: fax.v }));
+    const open = (x) => () => { post.hidden = x !== post; faxForm.hidden = x !== faxForm; x.querySelector('input').focus(); };
+    const way = (m, t, f) => b(`${t} ${sentAt(r, m) ? '다시 보내기' : '보내기'}`, f, 'primary'); const left = remaining(r);
+    return el('div', { className: 'doneItem' }, el('strong', { textContent: `${r.발급번호}호 ${CERTS[r.종류]?.file || r.종류}` }), el('p', { textContent: [[r.교회명, r.성명].filter(Boolean).join(' '), `${r.발급일} 발급`, Number(r.부수) > 1 ? `${r.부수}부` : ''].filter(Boolean).join(' · ') }),
+      el('ul', { className: 'ways' }, ...methodsOf(r).map((m) => el('li', {}, `${m}: ${left.includes(m) ? (sentAt(r, m) ? '다시 보낼 것' : '아직 안 보냄') : `${sentAt(r, m).slice(0, 10)} 보냄`} `, ...(left.includes(m) && methodsOf(r).length > 1 ? [b(`${m} 안 보내기`, go(() => changeRow(r, `${r.발급번호}호를 ${m}(으)로는 보내지 않는 것으로 적을까요?`, dropChange(stamp(), m))))] : [])))),
+      el('h3', { textContent: '이 증명서를 그대로 보내기' }), ...(rows.length > 1 ? [el('label', { className: 'check' }, el('input', { type: 'checkbox', name: 'together', checked: all, onchange: (e) => { all = e.target.checked; } }), `이 신청의 ${rows.length}장 모두 함께 보내기`)] : []),
+      el('div', { className: 'actions' }, way('이메일', '이메일로', go(() => mailRow(list()))), way('우편', '우편으로', open(post)), way('게시판', '게시판으로', go(() => sendAs(list(), '게시판'))), way('팩스', '팩스로', open(faxForm))), post, faxForm,
+      el('div', { className: 'actions' }, b('PDF 받기', go(() => certRow(r))), b('인쇄용 PDF (레터지 없음)', go(() => paperRow(r)))),
+      el('p', { className: 'hint', textContent: `내용, 번호, 발급일이 처음과 같습니다.${fullIssued(r) ? '\n다만 처음에는 전체 주민등록번호로 발급했고, 드라이브에 둔 이 파일은 뒷자리가 가려져 있습니다. 전체 번호가 필요하면 「문제가 있어 고쳐서 발급」을 눌러 전체 번호로 다시 만들어 주세요.' : ''}` }),
       el('h3', { textContent: '다시 발급하기' }), el('div', { className: 'actions' }, b('문제가 있어 고쳐서 발급', go(() => startAgain(r, true))), b('문제는 없고 새로 발급', go(() => startAgain(r, false)))),
       el('p', { className: 'hint', textContent: '고쳐서 발급하면 번호와 발급일은 그대로이고 고친 것만 남습니다. 새로 발급하면 새 번호와 오늘 날짜가 들어가고 둘 다 보관합니다.' }));
   };
@@ -701,7 +712,15 @@ async function viewOld(r) {
 }
 /** 이 신청 글로 이미 발급한 증명서 */
 const issuedFor = (source) => (source ? S.rows.filter((r) => Inbox.postKey(r.신청글) === Inbox.postKey(source) && ['발급', '일부 발송', '발송'].includes(r.상태)) : []);
-const fromPost = (source, make) => { const rows = issuedFor(source); if (rows.length) askAgain(rows, make); else make(); };
+const fromPost = (source, make) => {
+  const rows = issuedFor(source); if (!rows.length) { make(); return; }
+  askAgain(rows, () => { // 종류를 더 달라고 한 경우: 이미 발급한 종류는 빼고 남은 것만 골라 둡니다.
+    make(); const rest = [...S.types].filter((t) => !rows.some((r) => r.종류 === t)); if (S.form.source !== hideRrn(source) || !rest.length || rest.length === S.types.size) return;
+    S.types = new Set(rest); [S.shown] = rest; drawTypes(); drawFields(); draw(); notice(`이미 발급한 ${rows.map((r) => CERTS[r.종류]?.file || r.종류).join(', ')}는 빼고 골랐습니다. 맞는지 확인해 주세요.`);
+  }, inBoard(source));
+};
+/** 같은 분께 30일 안에 발급한 같은 종류의 증명서. 신청을 두 번 올렸을 때 알아차리게 합니다. */
+const recentSame = (f, types) => { const from = new Date(today()); from.setDate(from.getDate() - 30); return S.rows.filter((r) => types.includes(r.종류) && ['발급', '일부 발송', '발송'].includes(r.상태) && r.발급일 >= ymd(from) && r.성명.trim() === f.name.trim() && Seals.churchKey(r.교회명) === Seals.churchKey(withoutDenom(printedChurch(f)))); };
 /** 발급과 보내기를 마친 뒤: 칸을 비우고 신청함으로 갑니다. */
 function finish() {
   if (S.busy) return;
@@ -746,7 +765,7 @@ async function send() {
   }
   $('mailDialog').close();
   await run('발송 기록을 남기는 중입니다.', async () => {
-    try { for (const f of m.files) await S.ledger.update(f.uid, sentChange(stamp(), '이메일', permit ? `${to} (법인설립허가증 함께)` : to)); } catch (e) { throw new Error(`메일은 보냈지만 발급대장에 적지 못했습니다. 다시 보내지 마세요. (${e.message})`); }
+    try { for (const f of m.files) await S.ledger.update(f.uid, sentChange(stamp(), '이메일', permit ? `${to} (법인설립허가증 함께)` : to, `이메일: ${to}`)); } catch (e) { throw new Error(`메일은 보냈지만 발급대장에 적지 못했습니다. 다시 보내지 마세요. (${e.message})`); }
     if (!$('tab-ledger').hidden) await loadRows();
     return `${to} 로 보냈습니다.`;
   });
@@ -835,11 +854,11 @@ function drawRows() {
     if (['발급', '일부 발송', '발송'].includes(r.상태)) {
       if (onPaper(methodsOf(r))) act.push(b('인쇄용', () => paperRow(r)));
       if (postOf(r)) act.push(b('라벨', () => openLabels(pendingLabels([r]))));
-      act.push(b('이메일', () => mailRow(r)));
+      act.push(b('이메일', () => mailRow([r])));
       for (const m of remaining(r)) act.push(b(`${m} 완료`, () => changeRow(r, `${r.발급번호}호를 ${m}(으)로 보낸 것으로 적을까요?`, sentChange(stamp(), m))));
     }
     if (r.상태 === REDONE && onPaper(methodsOf(r))) act.push(b('인쇄용', () => paperRow(r)));
-    if (['발급', '일부 발송', '발송'].includes(r.상태)) act.push(b('다시 발급', () => askAgain([r])));
+    if (['발급', '일부 발송', '발송'].includes(r.상태)) act.push(b('다시 발급·보내기', () => askAgain([r])));
     if (!['취소', REDONE].includes(r.상태)) act.push(b('취소', () => changeRow(r, `${r.발급번호}호를 취소할까요? 이 번호는 다시 쓰지 않습니다.`, { 상태: '취소' })));
     return el('tr', { className: r.상태 === '취소' ? 'void' : '' }, ...[r.발급번호, r.발급일, r.종류, r.교회명, r.성명, r.받는방법, r.상태 === REDONE ? '보관' : r.상태, r.발송기록].map((v, i) => (i === 6 && v && v !== '취소' ? el('td', {}, el('span', { className: `st ${['발송', '보관'].includes(v) ? 'ok' : ''}`, textContent: v }), ...(movedTo(r) ? [el('span', { className: 'moved', textContent: `새 번호 ${movedTo(r)}` })] : [])) : el('td', { textContent: v }))), el('td', {}, ...act));
   }));
@@ -854,7 +873,8 @@ async function paperFile(r) {
   const c = await G.findByRole(`cert-${r.처리ID}`); if (!c) throw new Error('드라이브에서 이 증명서 파일을 찾지 못했습니다.');
   return { name: paperName(c.name), bytes: await withoutLetterhead(await get(c)) };
 }
-const maskedNote = (r) => (r.비고.includes('전체 번호') ? ' 드라이브에 둔 파일이라 주민등록번호가 가려져 있습니다.' : '');
+const fullIssued = (r) => r.비고.includes('전체 번호'); const faxOf = (r) => r.받는곳.match(/^팩스: (.*)$/m)?.[1];
+const maskedNote = (r) => (fullIssued(r) ? ' 드라이브에 둔 파일이라 주민등록번호가 가려져 있습니다.' : '');
 const paperRow = (r) => run('인쇄용 PDF를 가져오는 중입니다.', async () => {
   const f = await paperFile(r); save(f.bytes, f.name);
   return `레터지 그림이 없는 인쇄용 PDF입니다. 배율 100%로 인쇄하세요.${maskedNote(r)}`;
@@ -865,29 +885,27 @@ function guessPost(r) {
   const b = S.book.find((x) => Seals.churchKey(x.name) === Seals.churchKey(church) && Seals.presbyteryKey(x.presbytery) === Seals.presbyteryKey(r.노회)); const at = splitZip(b?.addr || '');
   return { zip: at.zip || b?.zip || '', addr: at.addr, to: [r.교회명, r.성명].filter(Boolean).join(' '), tel: b?.tel || '' };
 }
-/** 이미 발급한 것을 우편으로도 보냄: 대장에 주소를 적고, 인쇄용 PDF를 받고, 라벨 창을 엽니다. */
-const postRow = (r, p) => run('우편으로 보낼 것을 준비하는 중입니다.', async () => {
-  const f = await paperFile(r);
-  await S.ledger.update(r.처리ID, (x) => {
-    const methods = METHODS.filter((m) => m === '우편' || methodsOf(x).includes(m)); const line = destText({ methods: ['우편'], post: p });
-    const next = { 받는방법: methods.join(', '), 받는곳: [...x.받는곳.split('\n').filter((l) => l && !l.startsWith('우편: ')), line].join('\n') };
-    return { ...next, ...(x.상태 === '발송' && remaining({ ...x, ...next }).length ? { 상태: '일부 발송' } : {}) };
-  });
-  await loadRows(); save(f.bytes, f.name); openLabels([{ ...p, numbers: [r.발급번호] }]);
-  return `인쇄용 PDF를 받았습니다. 레터지 종이에 배율 100%로 인쇄하세요. 보내신 뒤에는 발급대장에서 「우편 완료」를 눌러 주세요.${maskedNote(r)}`;
+const certFile = async (r) => {
+  const f = await G.findByRole(`cert-${r.처리ID}`); if (!f) throw new Error('드라이브에서 이 증명서 파일을 찾지 못했습니다.');
+  return { name: f.name, bytes: new Uint8Array(await (await G.download(f.id)).arrayBuffer()) };
+};
+/** 이미 발급한 것을 우편, 팩스, 게시판으로도 보냄: 알맞은 PDF를 받고, 대장에 그 방법과 받는 곳을 더하고, 우편이면 라벨 창을 엽니다. */
+const sendAs = (list, method, { post = blankPost(), fax = '' } = {}) => run(`${method}(으)로 보낼 것을 준비하는 중입니다.`, async () => {
+  const files = []; for (const r of list) files.push(await (PAPER.includes(method) ? paperFile : certFile)(r));
+  const line = destText({ methods: [method], post, fax }); for (const r of list) await S.ledger.update(r.처리ID, askChange(stamp(), method, line));
+  await loadRows();
+  if (files.length > 1 && PAPER.includes(method)) save(await joinPdf(files.map((f) => f.bytes)), files[0].name.replace(/\.pdf$/, ` 외 ${files.length - 1}건.pdf`)); else for (const f of files) save(f.bytes, f.name);
+  if (method === '우편') openLabels([{ ...post, numbers: list.map((r) => r.발급번호) }]);
+  return `${{ 우편: '인쇄용 PDF를 받았습니다. 레터지 종이에 배율 100%로 인쇄하세요.', 팩스: '인쇄용 PDF를 받았습니다. 레터지 종이에 인쇄해 팩스로 보내세요.', 게시판: '레터지가 들어간 PDF를 받았습니다. 게시판에 올려 주세요.' }[method]} 보내신 뒤에는 발급대장에서 「${method} 완료」를 눌러 주세요.${list.map(maskedNote).find(Boolean) || ''}`;
 });
 const certRow = (r) => run('PDF를 가져오는 중입니다.', async () => {
-  const f = await G.findByRole(`cert-${r.처리ID}`);
-  if (!f) throw new Error('드라이브에서 이 증명서 파일을 찾지 못했습니다.');
-  save(new Uint8Array(await (await G.download(f.id)).arrayBuffer()), f.name);
-  return `${r.발급번호}호를 처음 발급한 그대로 받았습니다.${r.비고.includes('전체 번호') ? ' 드라이브에 둔 파일이라 주민등록번호가 가려져 있습니다.' : ''}`;
+  const f = await certFile(r); save(f.bytes, f.name);
+  return `${r.발급번호}호를 처음 발급한 그대로 받았습니다.${maskedNote(r)}`;
 });
-const mailRow = (r) => run('PDF를 가져오는 중입니다.', async () => {
-  const f = await G.findByRole(`cert-${r.처리ID}`);
-  if (!f) throw new Error('드라이브에서 이 증명서 파일을 찾지 못했습니다.');
-  const bytes = new Uint8Array(await (await G.download(f.id)).arrayBuffer());
-  openMail({ to: emailOf(r), church: r.교회명 || r.성명, purpose: r.용도, files: [{ name: f.name, bytes, uid: r.처리ID, number: r.발급번호, type: r.종류 }] });
-  return r.비고.includes('전체 번호') ? '드라이브에 둔 파일이라 주민등록번호가 가려져 있습니다.' : '';
+const mailRow = (list) => run('PDF를 가져오는 중입니다.', async () => {
+  const files = []; for (const r of list) files.push({ ...(await certFile(r)), uid: r.처리ID, number: r.발급번호, type: r.종류 });
+  const [r] = list; openMail({ to: list.map(emailOf).find(Boolean) || '', church: r.교회명 || r.성명, purpose: list.map((x) => x.용도).join(' '), files });
+  return (list.map(maskedNote).find(Boolean) || '').trim();
 });
 
 // ---------------------------------------------------------------- 신청함
