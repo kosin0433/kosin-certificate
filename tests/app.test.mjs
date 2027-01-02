@@ -411,17 +411,17 @@ test('읽기가 멈추면 알려 주고, 취소한 뒤 남은 글부터 이어�
     const n = r.request().url().match(/10000(\d)/)?.[1]; if (n) read.push(n); if (n === '2' && hang) return undefined; // 대답 없는 글
     return r.fulfill({ contentType: 'text/html; charset=utf-8', body: n ? `<table class="et_vars"><tr><th>교회명</th><td>시험교회${n}</td></tr></table>` : `<table class="bd_lst">${[3, 2, 1].map((i) => `<tr><td class="no">${i}</td><td class="title"><a href="/board_TEST/10000${i}">신청 ${i}</a></td><td class="time">2027.01.01</td></tr>`).join('')}</table>` });
   });
-  const code = decodeURIComponent((await page.getAttribute('#bookmarklet', 'href')).slice(11)); const board = await ctx.newPage(); await board.goto(root);
+  const code = decodeURIComponent((await page.getAttribute('#bookmarklet', 'href')).slice(11)); const board = await ctx.newPage(); await board.goto(root); await board.click('td.no >> nth=0'); const asks = []; board.on('dialog', (d) => { asks.push(d.type()); d.accept(); });
   const press = () => board.evaluate((c) => { (0, eval)(c); }, code); const [app] = await Promise.all([ctx.waitForEvent('page'), press()]);
   const say = (t) => app.waitForFunction((x) => new RegExp(x).test(document.getElementById('notice').textContent), t); const saved = () => JSON.parse(g.files.find((f) => f.appProperties?.kosinCert === 'inbox-board')?.data.toString() || '[]').filter((x) => x.text).length;
   await say('제목 3건'); await app.waitForFunction(() => document.getElementById('login').textContent === '로그아웃' && !document.body.style.cursor); assert.ok(await app.isHidden('#inboxStop'));
   await app.check('#inboxPick'); await app.click('#inboxRead'); await app.waitForFunction(() => /\(1\/3\)/.test(document.getElementById('inboxRead').textContent));
-  await app.waitForTimeout(1200); assert.ok(await app.isVisible('#inboxStop')); assert.equal(saved(), 1); // 느린 것은 멈춘 것으로 보지 않고, 읽은 글은 바로 저장함
+  await app.waitForTimeout(1200); assert.ok(await app.isVisible('#inboxStop')); assert.match(await app.textContent('#readCount'), /3건 가운데 1건/); await app.keyboard.press('Escape'); assert.ok(await app.isVisible('#readDialog')); assert.ok(await app.evaluate(() => { const r = document.querySelector('[data-tab=make]').getBoundingClientRect(); return document.elementFromPoint(r.x + 5, r.y + 5).id === 'readDialog'; })); assert.equal(saved(), 1); // 느린 것은 멈춘 것으로 보지 않고, 읽은 글은 바로 저장함
   if (OUT) await app.screenshot({ path: `${OUT}/reading.png` });
   await app.click('#inboxStop'); await say('읽기를 취소했습니다. 3건 가운데 1건'); assert.ok(await app.isHidden('#inboxStop')); assert.match(await app.textContent('#inboxRead'), /2건 읽어 오기/); if (OUT) await app.screenshot({ path: `${OUT}/stopped.png` });
   hang = false; await app.click('#inboxRead'); await say('글 2건을 읽었습니다'); assert.deepEqual(read, ['3', '2', '2', '1']); // 읽은 글은 다시 읽지 않음
   // 읽는 도중에 게시판 창이 다른 화면으로 넘어간 경우
-  hang = true; await app.click('#inboxRows tr:has-text("게시판 2번") >> text=다시 읽기'); await app.waitForTimeout(300); await board.goto('about:blank'); await say('게시판 창이 (대답하지 않아|닫혀서) 읽기가 멈췄습니다'); assert.ok(await app.isHidden('#inboxStop'));
+  hang = true; await app.click('#inboxRows tr:has-text("게시판 2번") >> text=다시 읽기'); await app.waitForTimeout(300); await board.evaluate(() => { location.href = 'about:blank'; }); await say('게시판 창이 (대답하지 않아|닫혀서) 읽기가 멈췄습니다'); assert.deepEqual(asks, ['beforeunload']); assert.ok(await app.isHidden('#inboxStop'));
   await app.click('#inboxRows tr:has-text("게시판 2번") >> text=다시 읽기'); await say('북마크를 다시 눌러');
   hang = false; await board.goto(root); await press(); await say('제목 3건'); await app.click('#inboxRows tr:has-text("게시판 2번") >> text=다시 읽기'); await say('글 1건을 읽었습니다');
   assert.deepEqual(errors, []); await ctx.close();

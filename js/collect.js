@@ -62,7 +62,9 @@ export function collect(w, O, asked) {
       const want = new Set(e.data.urls); const me = { id: e.data.id, halt: new AbortController() }; job = me;
       turn = turn.then(() => fetchSome(list.filter((x) => want.has(x.url)).slice(0, MOST), me, () => on && !w.closed && !me.halt.signal.aborted)).catch(() => {}).then(() => { if (job === me) job = null; });
     };
-    addEventListener('message', order); off = () => { on = false; job?.halt.abort(); removeEventListener('message', order); };
+    const hold = (e) => { if (job && !w.closed && !job.halt.signal.aborted) e.preventDefault(); }; // 읽는 도중에 이 창을 닫거나 다른 글을 열면 브라우저가 한 번 더 물어봄
+    addEventListener('message', order); addEventListener('beforeunload', hold);
+    off = () => { on = false; job?.halt.abort(); removeEventListener('message', order); removeEventListener('beforeunload', hold); };
   };
   let wake = () => {};
   const rest = (until, alive) => new Promise((k) => {

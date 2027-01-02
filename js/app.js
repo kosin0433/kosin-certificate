@@ -742,7 +742,10 @@ const pickedPosts = () => { const list = Inbox.boardList().filter((x) => S.picke
 function syncPicked() {
   const n = S.picked.size; const total = S.shownInbox.length; const unread = pickedPosts().length;
   $('inboxRead').disabled = !unread || Boolean(S.reading); $('inboxRead').textContent = S.reading ? `읽는 중입니다 (${S.reading.n}/${S.reading.all})` : unread ? `고른 글 ${Math.min(unread, READ_MOST)}건 ${inBoard(pickedPosts()[0]).text ? '다시 읽기' : '읽어 오기'}` : '고른 글 읽어 오기';
-  $('inboxStop').hidden = !S.reading;
+  if (S.reading) { // 읽는 동안은 안내 창이 다른 작업을 막음
+    const { n, all } = S.reading; $('readCount').textContent = `${all}건 가운데 ${n}건을 읽었습니다.`; $('readBar').max = all; $('readBar').value = n;
+    if (!$('readDialog').open) $('readDialog').showModal();
+  } else $('readDialog').close();
   const bin = $('inboxTrash').checked; $('inboxRead').hidden = bin; $('inboxRestore').hidden = !bin; $('inboxRestore').disabled = !n; $('inboxRestore').textContent = n ? `고른 신청 ${n}건 되돌리기` : '고른 신청 되돌리기';
   $('inboxDelete').disabled = !n; $('inboxDelete').textContent = `고른 신청 ${n ? `${n}건 ` : ''}${bin ? '완전히 지우기' : '지우기'}`;
   $('inboxPick').checked = Boolean(n) && n === total; $('inboxPick').indeterminate = n > 0 && n < total; $('inboxPick').disabled = !total;
@@ -1004,7 +1007,7 @@ $('fileAddress').onchange = (e) => e.target.files[0] && run('주소록을 읽는
 $('mailTo').oninput = labelSend; $('mailSend').onclick = send;
 $('bookmarklet').href = bookmarklet(window.location.origin + window.location.pathname);
 $('bookmarklet').onclick = (e) => { e.preventDefault(); notice('누르지 말고 북마크 줄로 끌어다 놓아 주세요.'); };
-window.addEventListener('beforeunload', (e) => { if (S.busy || S.jobs.some((j) => !j.done) || (G.signedIn() && Inbox.unsaved())) e.preventDefault(); });
+window.addEventListener('beforeunload', (e) => { if (S.busy || S.reading || S.jobs.some((j) => !j.done) || (G.signedIn() && Inbox.unsaved())) e.preventDefault(); });
 
 syncLogin(); drawState(); drawVault(); drawSettings(); drawTypes(); drawFields(); draw();
 const borrowed = G.borrow(() => { // 다른 창에서 로그아웃함: 발급하던 중이 아니면 이 창의 자료도 지웁니다.
@@ -1012,6 +1015,7 @@ const borrowed = G.borrow(() => { // 다른 창에서 로그아웃함: 발급하
   Vault.lock(); S.keep = null; clearFull(); syncLogin(); drawState(); drawVault(); notice('다른 창에서 로그아웃했습니다. 다시 로그인해 주세요.', true);
 });
 listen(receiveOne, receiveList, receivePosts, () => { if (S.reading) Object.assign(S.reading, { quiet: 0, limit: 10 }); });
+$('readDialog').oncancel = (e) => e.preventDefault(); // 취소는 단추로만
 $('inboxStop').onclick = () => stopRead('읽기를 취소했습니다.', '「고른 글 읽어 오기」를 누르면 남은 글을 이어서 읽습니다.', false);
 borrowed.then((ok) => ok && !S.busy && run('', async () => {
   syncLogin(); await loadAll();
