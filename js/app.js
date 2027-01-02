@@ -735,11 +735,22 @@ let mail = null;
 const permitOld = () => S.permit && when(S.permit.modifiedTime).slice(0, 4) < stamp().slice(0, 4);
 const permitText = () => `${when(S.permit.modifiedTime).slice(0, 10).replaceAll('-', '.')}에 올린 파일${permitOld() ? '입니다. 해가 바뀌었으니 새 허가증인지 확인해 주세요.' : '입니다.'}`;
 const listFiles = () => { $('mailFiles').textContent = [...mail.files.map((f) => f.name), ...($('mailPermit').checked ? ['법인설립허가증'] : [])].join(', '); };
+/** 기부금영수증용 소속증명서이거나, 전에 허가증과 함께 보낸 것을 다시 보낼 때 */
+const wantsPermit = (m) => (/기부/.test(m.purpose || '') && m.files.some((f) => f.type === '소속')) || m.files.some((f) => /법인설립허가증 함께/.test(S.rows.find((r) => r.처리ID === f.uid)?.발송기록 || ''));
+function showPermit(on) {
+  $('mailPermit').disabled = !S.permit; $('mailPermit').checked = Boolean(S.permit) && on; $('mailPermitAdd').hidden = Boolean(S.permit) && !permitOld();
+  $('mailPermitNote').textContent = S.permit ? permitText() : '올려 둔 법인설립허가증이 없습니다. 아래에서 파일을 고르면 저장되고 이 메일에 바로 붙습니다.'; $('mailPermitNote').className = !S.permit || permitOld() ? 'warn' : 'hint';
+}
+/** 메일 창에서 바로 허가증 올리기 */
+async function addPermit(file) {
+  $('mailError').textContent = ''; $('mailSend').disabled = true; $('mailPermitNote').textContent = '허가증을 저장하는 중입니다.';
+  try { await pickPermit(file); showPermit(true); } catch (e) { showPermit($('mailPermit').checked); $('mailError').textContent = `허가증을 저장하지 못했습니다. ${e.message}`; } finally { listFiles(); $('mailSend').disabled = false; $('mailPermitFile').value = ''; }
+}
 function openMail(m) {
   mail = m;
   // 기부금영수증용 소속증명서에는 미리 체크해 둡니다. 보내기 전에 끌 수 있습니다.
-  $('mailPermit').disabled = !S.permit; $('mailPermit').checked = Boolean(S.permit) && /기부/.test(m.purpose || '') && m.files.some((f) => f.type === '소속');
-  $('mailPermitNote').textContent = S.permit ? permitText() : '설정의 「자료 넣기」에서 법인설립허가증을 먼저 올리면 고를 수 있습니다.'; $('mailPermitNote').className = permitOld() ? 'warn' : 'hint';
+  showPermit(wantsPermit(m));
+  if (!S.permit && G.signedIn()) G.findByRole('permit').then((f) => { if (f && !S.permit) { S.permit = f; drawState(); if (mail === m) { showPermit(wantsPermit(m)); listFiles(); } } }).catch(() => {}); // 다른 창에서 올린 경우
   const fill = (s) => s.replaceAll('{교회명}', withoutDenom(m.church)).replaceAll('{종류}', m.files.map((f) => CERTS[f.type].file).join(', ')).replaceAll('{번호}', m.files.map((f) => `${f.number}호`).join(', '));
   $('mailTo').value = (m.to || '').trim(); $('mailSubject').value = fill(S.settings.메일제목).trim(); $('mailBody').value = fill(S.settings.메일본문);
   listFiles(); $('mailWarn').hidden = !m.files.some((f) => f.full); $('mailError').textContent = '';
@@ -1215,7 +1226,7 @@ for (const [role, [id]] of Object.entries(ASSETS)) $(`file${id}`).onchange = (e)
 $('sealTurn').onclick = turnPresident; $('turnSave').onclick = saveTurn; $('turnDeg').oninput = drawTurn;
 $('turnLess').onclick = () => setTurn(Number($('turnDeg').value) - 0.1); $('turnMore').onclick = () => setTurn(Number($('turnDeg').value) + 0.1); $('turnZero').onclick = () => setTurn(0); $('turnAuto').onclick = () => { const d = measureTilt(turning.bitmap); setTurn(d); $('turnError').textContent = d ? '' : '기울기를 재지 못했거나 이미 바릅니다. 손으로 맞춰 주세요.'; };
 $('fileSeals').onchange = (e) => e.target.files[0] && run('교회 직인을 읽는 중입니다.', () => pickSeals(e.target.files[0]));
-$('filePermit').onchange = (e) => e.target.files[0] && run('법인설립허가증을 저장하는 중입니다.', () => pickPermit(e.target.files[0])); $('mailPermit').onchange = listFiles;
+$('filePermit').onchange = (e) => e.target.files[0] && run('법인설립허가증을 저장하는 중입니다.', () => pickPermit(e.target.files[0])); $('mailPermit').onchange = listFiles; $('mailPermitFile').onchange = (e) => e.target.files[0] && addPermit(e.target.files[0]);
 $('fileAddress').onchange = (e) => e.target.files[0] && run('주소록을 읽는 중입니다.', () => pickAddress(e.target.files[0]));
 $('mailTo').oninput = labelSend; $('mailSend').onclick = send;
 $('bookmarklet').href = bookmarklet(window.location.origin + window.location.pathname);
