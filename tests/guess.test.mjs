@@ -52,7 +52,7 @@ test('위임목사와 전임목사는 담임목사로 적고, 다른 직위와 �
   for (const v of ['담임목사', '부목사', '전임전도사', '전임 부목사', '원로목사', '임시목사', '장로', '']) assert.equal(roleName(v), v, v);
   const a = parseApplication('교회명 : 시험교회\n대표자성명 : 홍길동 위임목사\n직위 : 위임목사\n신청증명서 : 소속'); assert.equal(a.role, '담임목사'); assert.equal(a.name, '홍길동');
   const b = g('시험교회 홍길동 전임목사 소속증명서 1부'); assert.equal(b.role, '담임목사'); assert.equal(b.name, '홍길동');
-  const d = prepare({ role: '전임목사', rrn: '8001011', career: [{ from: '2001', to: '2010', what: '시험교회 전임목사' }] }); assert.equal(d.role, '담임목사'); assert.match(JSON.stringify(d.career), /시험교회 전임목사/);
+  assert.equal(prepare({ role: '위임목사', rrn: '8001011', career: [] }).role, '위임목사'); // 화면에서 직접 고친 직위는 그대로 찍음
 });
 test('짐작한 칸에는 까닭을 적고, 실마리가 없으면 비워 둠', () => {
   const a = g('새빛교회 소속증명서요'); assert.ok(a.why.name && a.why.purpose && a.why.copies && a.why.presbytery); assert.equal(a.why.church, undefined);

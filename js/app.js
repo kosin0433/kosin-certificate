@@ -67,7 +67,6 @@ function field(f) {
     hint.textContent = rrnNote(); drawPick(pick);
     return el('div', {}, el('label', {}, f.label, input), hint, pick);
   }
-  if (f.key === 'role') input.onchange = () => { input.value = roleName(input.value); S.form.role = input.value; }; // 위임목사, 전임목사는 담임목사로
   if (f.key === 'church') return churchField(f, input);
   return el('label', { className: /addr|Addr|fact/.test(f.key) ? 'wide' : '' }, f.label, input);
 }
@@ -489,7 +488,7 @@ async function issue(j) {
     const record = {
       발급일: ymd(j.date), 종류: j.type, 교회명: withoutDenom(printedChurch(f)), 노회: presbyteryFull(f.presbytery || f.ordPresbytery), 성명: f.name,
       '주민등록번호(가림)': hasRrn ? maskRrn(f.rrn) : '', 용도: f.purpose, 부수: f.copies, 받는방법: f.methods.join(', '), 받는곳: destText(f), 승인일시: stamp(), 승인자: G.currentAccount(),
-      신청글: f.source, 비고: [j.rrnFull && hasRrn ? '전체 번호로 발급' : '', f.role && CERTS[j.type].fields.some((x) => x.key === 'role') ? `직위: ${roleName(f.role).replace(/\//g, ' ')}` : '', differs(f) ? `주소록 이름: ${withoutDenom(churchFull(f.church))}` : ''].filter(Boolean).join(' / '), 처리ID: j.uid };
+      신청글: f.source, 비고: [j.rrnFull && hasRrn ? '전체 번호로 발급' : '', f.role && CERTS[j.type].fields.some((x) => x.key === 'role') ? `직위: ${f.role.replace(/\//g, ' ')}` : '', differs(f) ? `주소록 이름: ${withoutDenom(churchFull(f.church))}` : ''].filter(Boolean).join(' / '), 처리ID: j.uid };
     try { j.number = await S.ledger.claim(j.want?.year || j.date.getFullYear(), record, j.want?.n); } catch (e) {
       if (!(e instanceof TakenError)) throw e;
       j.want = null; // 확인한 뒤 그 사이에 다른 곳에서 쓴 경우
@@ -551,13 +550,27 @@ function drawResult() {
         el('button', { type: 'button', className: pdf ? 'primary' : '', textContent: '이메일 보내기', onclick: () => openMail({ to: S.form.methods.includes('이메일') ? S.form.email : '', church: printedChurch(S.form), purpose: S.form.purpose, files: done.map((j) => ({ name: j.name, bytes: j.bytes, uid: j.uid, number: j.number, type: j.type, full: j.full })) }) }),
         ...(S.form.methods.includes('우편') ? [el('button', { type: 'button', textContent: '우편 주소 라벨', onclick: () => openLabels([{ ...S.form.post, numbers: done.map((j) => j.number) }]) })] : []),
         el('button', { type: 'button', textContent: '게시판 댓글 문구 복사', onclick: () => run('', async () => { await navigator.clipboard.writeText(text); return '댓글 문구를 복사했습니다.'; }) })] : [])),
-    ...(done.length ? [el('p', { className: 'hint', textContent: '인쇄할 때는 용지 A4, 배율 100%(기본값)로 두세요. 레터지 종이에 맞는 실제 크기로 나옵니다.' })] : []));
+    ...(done.length ? [el('p', { className: 'hint', textContent: '인쇄할 때는 용지 A4, 배율 100%(기본값)로 두세요. 레터지 종이에 맞는 실제 크기로 나옵니다.' })] : []),
+    ...(done.length === S.jobs.length ? [el('div', { className: 'actions finish' }, el('button', { type: 'button', id: 'finish', className: 'primary', textContent: '완료', onclick: finish }), el('span', { className: 'hint', textContent: '칸을 모두 비우고 신청함으로 갑니다.' }))] : []));
+}
+/** 쓰던 내용을 비웁니다. 끝나지 않은 발급이 있으면 비우지 않습니다. */
+function clearAll() {
+  if (S.jobs.some((j) => !j.done) && S.jobs.length) { notice('아직 끝나지 않은 발급이 있습니다. 「이어서 발급」을 먼저 눌러 주세요.', true); return false; }
+  S.jobs = []; S.form = blankForm(); S.types = new Set(['소속']); S.shown = '소속'; $('certNo').value = '';
+  $('applyText').value = ''; $('applyWhen').textContent = ''; clearFull(); drawResult(); drawTypes(); drawFields(); draw(); notice('');
+  return true;
 }
 function reset() {
-  if (S.jobs.some((j) => !j.done) && S.jobs.length) { notice('아직 끝나지 않은 발급이 있습니다. 「이어서 발급」을 먼저 눌러 주세요.', true); return; }
-  S.jobs = []; S.form = blankForm(); S.types = new Set(['소속']); S.shown = '소속'; $('certNo').value = '';
-  if (S.ledger && G.signedIn()) run('', async () => { await refreshNo(); draw(); });
-  $('applyText').value = ''; $('applyWhen').textContent = ''; clearFull(); drawResult(); drawTypes(); drawFields(); draw(); notice('');
+  if (clearAll() && S.ledger && G.signedIn()) run('', async () => { await refreshNo(); draw(); });
+}
+/** 발급과 보내기를 마친 뒤: 칸을 비우고 신청함으로 갑니다. */
+function finish() {
+  if (S.busy) return;
+  const told = S.jobs.map((j) => `${j.number}호`).join(', ');
+  if (S.jobs.some((j) => j.full) && !window.confirm('전체 번호가 든 PDF는 이 화면을 떠나면 다시 받을 수 없습니다. 인쇄하거나 보내셨으면 확인을 눌러 주세요.')) return;
+  if (!clearAll()) return;
+  showTab('inbox', false); window.scrollTo(0, 0);
+  run('신청함을 새로 읽는 중입니다.', async () => { await refreshNo(); draw(); await loadInbox(); return `${told} 발급을 마쳤습니다.`; });
 }
 
 // ---------------------------------------------------------------- 이메일
@@ -963,11 +976,11 @@ const login = () => {
   run('구글 로그인 창을 확인해 주세요.', async () => { await G.signIn(); notice('자료를 불러오는 중입니다.'); await loadAll(); if (!S.ledger) showTab('settings'); return ''; });
 };
 
-function showTab(name) {
+function showTab(name, load = true) {
   for (const b of document.querySelectorAll('nav button')) { const on = b.dataset.tab === name; $(`tab-${b.dataset.tab}`).hidden = !on; if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   if (name === 'inbox') {
     drawInbox();
-    if (G.signedIn() && !S.busy) run('', async () => { await loadInbox(); return $('notice').textContent; });
+    if (load && G.signedIn() && !S.busy) run('', async () => { await loadInbox(); return $('notice').textContent; });
   }
   if (name === 'ledger') { drawRows(); if (S.ledger && G.signedIn()) run('', loadRows); }
 }

@@ -120,7 +120,7 @@ test('증명서 번호를 직접 고치면 꼭 그 번호로 발급하고, 이�
 test('증명서에 찍을 교회 이름을 주소록과 다르게 고칠 수 있음', async () => {
   const { ctx, g, page, errors } = await open(); await setup(page); await fill(page);
   const sheet = (re) => page.waitForFunction((r) => new RegExp(r).test(document.querySelector('#sheet svg').textContent), re);
-  await page.fill('[name=role]', '위임목사'); await sheet('담임목사'); await page.press('[name=role]', 'Tab'); assert.equal(await page.inputValue('[name=role]'), '담임목사');
+  await page.fill('[name=role]', '위임목사'); await page.press('[name=role]', 'Tab'); await sheet('위임목사'); assert.equal(await page.inputValue('[name=role]'), '위임목사'); // 직접 고친 직위는 그대로
   assert.equal(await page.inputValue('[name=churchPrint]'), '대한예수교장로회 시험교회');
   await page.uncheck('#denom'); assert.equal(await page.inputValue('[name=churchPrint]'), '시험교회');
   await page.waitForFunction(() => !document.querySelector('#sheet svg').textContent.includes('대한예수교장로회 시험'));
@@ -274,7 +274,7 @@ test('로그인된 창이 있으면 북마크로 연 새 창도 바로 이어서
 test('게시판 목록에서 북마크를 누르면 신청 글이 모두 신청함에 들어오고, 발급하면 목록에서 빠짐', async () => {
   const { ctx, g, page, errors } = await open(); await setup(page);
   const root = `http://127.0.0.1:${server.address().port}/board_TEST`;
-  let edited = '시험교회'; const post = (i) => `<div class="rd"><div class="rd_hd"><h1>신청합니다</h1>${i === '5' ? `<span title="2027.01.05 오후 3:07"><b class="date">Jan 05, 2027</b></span>` : `<span class="date m_no">2027.01.0${i} 14:2${i}</span>`}</div><table class="et_vars"><tr><th>신청인</th><td>신청${i} 목사</td></tr><tr><th>노회명</th><td>가나노회</td></tr><tr><th>교회명</th><td>${edited}</td></tr><tr><th>대표자성명</th><td>홍길동 목사</td></tr><tr><th>신청증명서</th><td>소속</td></tr><tr><th>생년월일</th><td>80.1.01</td></tr></table><div class="xe_content"><p>빨리 부탁합니다</p></div><div class="fdb_lst"><span class="date">2027.01.09 09:09</span><div class="xe_content">교회명 : 댓글교회</div></div></div>`;
+  let edited = '시험교회'; const post = (i) => `<div class="rd"><div class="rd_hd"><h1>신청합니다</h1>${i === '5' ? `<span title="2027.01.05 오후 3:07"><b class="date">Jan 05, 2027</b></span>` : `<span class="date m_no">2027.01.0${i} 14:2${i}</span>`}</div><table class="et_vars"><tr><th>신청인</th><td>신청${i} 목사</td></tr><tr><th>노회명</th><td>가나노회</td></tr><tr><th>교회명</th><td>${edited}</td></tr><tr><th>대표자성명</th><td>홍길동 목사</td></tr><tr><th>직위</th><td>위임목사</td></tr><tr><th>신청증명서</th><td>소속</td></tr><tr><th>생년월일</th><td>80.1.01</td></tr></table><div class="xe_content"><p>빨리 부탁합니다</p></div><div class="fdb_lst"><span class="date">2027.01.09 09:09</span><div class="xe_content">교회명 : 댓글교회</div></div></div>`;
   let shown = [3, 2, 1]; const list = () => `<table class="bd_lst"><tr class="notice"><td><a href="/board_TEST/900001">공지</a></td></tr>${shown.map((i) => `<tr><td class="no">${700 + i}</td><td class="title"><a href="/board_TEST/10000${i}">신청합니다 ${i}</a>${i === 3 ? '<a class="replyNum" href="/board_TEST/100003#comment">1</a>' : ''}</td><td class="time">2027.01.0${i}</td></tr>`).join('')}</table>`;
   await ctx.route(`${root}**`, (r) => { const n = r.request().url().match(/10000(\d)/)?.[1]; if (n) read.push(n); return n === '2' && bad ? r.fulfill({ status: 500 }) : r.fulfill({ contentType: 'text/html; charset=utf-8', body: n ? post(n) : list() }); });
   const code = decodeURIComponent((await page.getAttribute('#bookmarklet', 'href')).slice(11));
@@ -287,9 +287,11 @@ test('게시판 목록에서 북마크를 누르면 신청 글이 모두 신청�
   assert.match(await app.textContent('#inboxRows tr >> nth=0'), /2027.01.03 14:23게시판 703번신청3 목사시험교회홍길동소속새 신청/);
   if (OUT) await app.screenshot({ path: `${OUT}/inbox.png` });
   app.on('dialog', (d) => d.accept());
-  await app.click('#inboxRows >> text=이 신청으로 만들기 >> nth=0'); assert.equal(await app.textContent('#applyWhen'), '게시판에 신청한 때: 2027.01.03 14:23'); if (OUT) await app.screenshot({ path: `${OUT}/when.png` }); await app.click('.hit >> nth=0'); // 생년월일만 있어도 1을 넣어 발급
+  await app.click('#inboxRows >> text=이 신청으로 만들기 >> nth=0'); assert.equal(await app.textContent('#applyWhen'), '게시판에 신청한 때: 2027.01.03 14:23'); if (OUT) await app.screenshot({ path: `${OUT}/when.png` }); assert.equal(await app.inputValue('[name=role]'), '담임목사'); await app.click('.hit >> nth=0'); // 생년월일만 있어도 1을 넣어 발급
   await app.click('#approve'); await idle(app, /1건을 발급/); assert.equal(g.ledger[1][16], `${root}/100003`);
-  await app.click('[data-tab=inbox]'); await app.waitForFunction(() => /발급 완료/.test(document.getElementById('inboxRows').textContent)); if (OUT) await app.screenshot({ path: `${OUT}/inbox.png` });
+  if (OUT) await (await app.$('#result')).screenshot({ path: `${OUT}/finish.png` }); await app.click('#finish'); await idle(app, /2027-\d{4}호 발급을 마쳤습니다/); assert.ok(await app.isVisible('#tab-inbox')); // 완료: 칸을 비우고 신청함으로
+  assert.deepEqual(await app.evaluate(() => [...['church', 'name', 'rrn'].map((k) => document.querySelector(`[name=${k}]`).value), ...['applyText', 'applyWhen', 'result'].map((k) => document.getElementById(k).value ?? document.getElementById(k).textContent)]), ['', '', '', '', '', '']);
+  await app.waitForFunction(() => /발급 완료/.test(document.getElementById('inboxRows').textContent)); if (OUT) await app.screenshot({ path: `${OUT}/inbox.png` });
   // 다시 불러와도 앞의 신청이 남고 같은 글은 겹치지 않음. 창을 새로 열어도 남음
   const saved = () => JSON.parse(g.files.find((f) => f.appProperties?.kosinCert === 'inbox-board').data.toString()).map((x) => x.source.slice(-1) + (x.text ? '' : '?'));
   await app.waitForFunction(() => !document.body.style.cursor); assert.deepEqual(saved(), ['3', '2?', '1?']);
